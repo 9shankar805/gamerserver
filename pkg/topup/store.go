@@ -108,9 +108,9 @@ func (s *TopUpStore) HandleGetPackages(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	// /api/topups/games/{id}/packages
+	// /api/topups/games/{id} or /api/topups/games/{id}/packages
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) < 5 || parts[4] != "packages" {
+	if len(parts) < 4 || len(parts) > 5 || (len(parts) == 5 && parts[4] != "packages") {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}

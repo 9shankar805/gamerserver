@@ -459,6 +459,9 @@ func (s *WalletStore) HandleRejectWithdraw(w http.ResponseWriter, r *http.Reques
 func (s *WalletStore) HandleGetPlayerTransactions(w http.ResponseWriter, r *http.Request) {
 	playerID := r.URL.Query().Get("playerId")
 	if playerID == "" {
+		playerID = r.URL.Query().Get("player_id")
+	}
+	if playerID == "" {
 		http.Error(w, "Missing playerId", http.StatusBadRequest)
 		return
 	}
