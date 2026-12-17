@@ -131,6 +131,7 @@ func main() {
 	mux.HandleFunc("/api/admin/topups/packages/update", topupStore.HandleAdminUpdatePackage)
 
 	// Unified Multi-App Operations APIs (Players, Tournaments, Rewards, Coupons, Logs, Disputes, Staff, Audit)
+	mux.HandleFunc("/api/admin/login", opsStore.HandleAdminLogin)
 	mux.HandleFunc("/api/admin/ops", opsStore.HandleGetOps)
 	mux.HandleFunc("/api/admin/ops/players/", opsStore.HandlePlayerAction)
 	mux.HandleFunc("/api/admin/ops/tournaments", opsStore.HandleCreateTournament)

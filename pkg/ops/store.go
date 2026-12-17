@@ -763,6 +763,47 @@ func (s *OpsStore) HandleReportCrash(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": c.ID})
 }
 
+func (s *OpsStore) HandleAdminLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+
+	expectedEmail := os.Getenv("ADMIN_EMAIL")
+	if expectedEmail == "" {
+		expectedEmail = "admin@trigamearena.com"
+	}
+	expectedPass := os.Getenv("ADMIN_PASSWORD")
+	if expectedPass == "" {
+		expectedPass = "Admin@123"
+	}
+
+	if !strings.EqualFold(strings.TrimSpace(body.Email), expectedEmail) || body.Password != expectedPass {
+		s.AddAuditLog(strings.TrimSpace(body.Email), "all", "Failed Admin Login Attempt", "Admin Panel", r.RemoteAddr)
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid email or password"})
+		return
+	}
+
+	s.AddAuditLog(expectedEmail, "all", "Admin Signed In", "Admin Panel", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"token": fmt.Sprintf("adm_%d", time.Now().UnixNano()),
+		"admin": map[string]string{
+			"name":  "Admin Master",
+			"email": expectedEmail,
+			"role":  "Super Admin",
+		},
+	})
+}
+
 func (s *OpsStore) HandleReportAnalyticsEvent(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
