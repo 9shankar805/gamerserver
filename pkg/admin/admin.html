@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tri-Game Master Server — Admin Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0a0d14;
+      --bg-card: rgba(18, 24, 38, 0.7);
+      --bg-card-hover: rgba(24, 32, 50, 0.85);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(99, 102, 241, 0.2);
+      --gold: #f59e0b;
+      --gold-glow: rgba(245, 158, 11, 0.25);
+      --green: #10b981;
+      --green-glow: rgba(16, 185, 129, 0.25);
+      --red: #ef4444;
+      --blue: #3b82f6;
+      --indigo: #6366f1;
+      --purple: #8b5cf6;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; }
+    body {
+      background: var(--bg-dark);
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.08) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(245, 158, 11, 0.06) 0px, transparent 50%),
+        radial-gradient(at 50% 100%, rgba(16, 185, 129, 0.06) 0px, transparent 50%);
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    .container { max-width: 1360px; margin: 0 auto; }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border-color);
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 48px;
+      height: 48px;
+      background: linear-gradient(135deg, #4f46e5, #f59e0b);
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.3);
+    }
+
+    .brand-title {
+      font-size: 22px;
+      font-weight: 800;
+      background: linear-gradient(90deg, #ffffff, #cbd5e1);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge-games {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.2);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.4);
+      -webkit-text-fill-color: #a5b4fc;
+    }
+
+    .brand-sub { font-size: 13px; color: var(--text-muted); }
+
+    .header-actions { display: flex; align-items: center; gap: 12px; }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--green);
+    }
+
+    .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+    .btn {
+      padding: 8px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-main);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.2); }
+    .btn-primary { background: linear-gradient(135deg, #4f46e5, #6366f1); border-color: #6366f1; color: #fff; }
+    .btn-primary:hover { filter: brightness(1.1); }
+    .btn-danger { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.3); }
+
+    /* ── Navigation Tabs ── */
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 12px;
+      overflow-x: auto;
+    }
+
+    .tab-btn {
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+    .tab-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.03); }
+    .tab-btn.active {
+      color: var(--text-main);
+      background: rgba(99, 102, 241, 0.15);
+      border-color: rgba(99, 102, 241, 0.4);
+    }
+
+    .tab-badge {
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+    }
+
+    /* ── KPI Grid ── */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .kpi-card {
+      background: var(--bg-card);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 18px;
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+    .kpi-card:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.15); }
+    .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+    .kpi-value { font-size: 26px; font-weight: 800; font-family: 'JetBrains Mono', monospace; }
+    .kpi-sub { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+
+    /* ── Tri-Game Grid ── */
+    .games-overview {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 900px) { .games-overview { grid-template-columns: 1fr; } }
+
+    .game-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 20px;
+      position: relative;
+    }
+    .game-box-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .game-box-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .game-box-stats { display: flex; gap: 16px; }
+    .stat-item { flex: 1; background: rgba(0, 0, 0, 0.2); padding: 10px 12px; border-radius: 10px; }
+    .stat-item .val { font-size: 18px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+    .stat-item .lbl { font-size: 11px; color: var(--text-muted); }
+
+    /* ── Filter Bar ── */
+    .filter-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .filter-group { display: flex; align-items: center; gap: 8px; }
+    .select-input, .text-input {
+      background: rgba(18, 24, 38, 0.9);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 8px 12px;
+      color: var(--text-main);
+      font-size: 13px;
+      outline: none;
+    }
+    .select-input:focus, .text-input:focus { border-color: #6366f1; }
+
+    /* ── Rooms Table ── */
+    .table-container {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th {
+      background: rgba(0, 0, 0, 0.25);
+      padding: 14px 16px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border-color);
+    }
+    td { padding: 14px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); font-size: 13px; vertical-align: middle; }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+
+    .tag {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .tag-callbreak { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+    .tag-twenty_nine { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
+    .tag-ludo { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+
+    .room-code { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 14px; color: #fff; }
+    .players-list { display: flex; gap: 6px; flex-wrap: wrap; }
+    .player-tag { background: rgba(255, 255, 255, 0.06); padding: 2px 6px; border-radius: 4px; font-size: 11px; }
+
+    /* ── Broadcast Box ── */
+    .panel-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+
+    .form-row { display: flex; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+
+    /* Toast Notification */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #1e293b;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-size: 13px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+      display: none;
+      z-index: 1000;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header>
+      <div class="brand">
+        <div class="brand-icon">🎮</div>
+        <div>
+          <div class="brand-title">
+            Tri-Game Master Server
+            <span class="badge-games">3 GAMES AUTHORITATIVE</span>
+          </div>
+          <div class="brand-sub">Callbreak ♠ • 29 Cards 🂡 • Ludo 🎲 • Unified WebSocket Engine</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="status-pill">
+          <div class="pulse"></div>
+          Port 8080 Active
+        </div>
+        <button class="btn" onclick="fetchData()">🔄 Refresh</button>
+      </div>
+    </header>
+
+    <!-- KPI Grid -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Active Game Rooms</div>
+        <div class="kpi-value" id="kpi-rooms" style="color: #60a5fa;">0</div>
+        <div class="kpi-sub">Across all 3 games</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Players In-Game</div>
+        <div class="kpi-value" id="kpi-players" style="color: #34d399;">0</div>
+        <div class="kpi-sub">Humans & active bots</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Players In-Queue</div>
+        <div class="kpi-value" id="kpi-queue" style="color: #fbbf24;">0</div>
+        <div class="kpi-sub">Matchmaking pools</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Server Memory</div>
+        <div class="kpi-value" id="kpi-mem" style="color: #c084fc;">0 MB</div>
+        <div class="kpi-sub"><span id="kpi-goroutines">0</span> active goroutines</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Server Uptime</div>
+        <div class="kpi-value" id="kpi-uptime" style="color: #f43f5e; font-size: 20px;">0s</div>
+        <div class="kpi-sub">Go <span id="kpi-goversion">1.22</span></div>
+      </div>
+    </div>
+
+    <!-- 3 Games Overview Cards -->
+    <div class="games-overview">
+      <div class="game-box" style="border-color: rgba(59, 130, 246, 0.3);">
+        <div class="game-box-header">
+          <div class="game-box-title">♠ Callbreak Engine</div>
+          <span class="tag tag-callbreak">Active</span>
+        </div>
+        <div class="game-box-stats">
+          <div class="stat-item"><div class="val" id="cb-rooms">0</div><div class="lbl">Rooms</div></div>
+          <div class="stat-item"><div class="val" id="cb-players">0</div><div class="lbl">Players</div></div>
+          <div class="stat-item"><div class="val" id="cb-queue">0</div><div class="lbl">In Queue</div></div>
+        </div>
+      </div>
+
+      <div class="game-box" style="border-color: rgba(245, 158, 11, 0.3);">
+        <div class="game-box-header">
+          <div class="game-box-title">🂡 29 Cards Engine</div>
+          <span class="tag tag-twenty_nine">Active</span>
+        </div>
+        <div class="game-box-stats">
+          <div class="stat-item"><div class="val" id="tn-rooms">0</div><div class="lbl">Rooms</div></div>
+          <div class="stat-item"><div class="val" id="tn-players">0</div><div class="lbl">Players</div></div>
+          <div class="stat-item"><div class="val" id="tn-queue">0</div><div class="lbl">In Queue</div></div>
+        </div>
+      </div>
+
+      <div class="game-box" style="border-color: rgba(16, 185, 129, 0.3);">
+        <div class="game-box-header">
+          <div class="game-box-title">🎲 Ludo Engine</div>
+          <span class="tag tag-ludo">Active</span>
+        </div>
+        <div class="game-box-stats">
+          <div class="stat-item"><div class="val" id="ld-rooms">0</div><div class="lbl">Rooms</div></div>
+          <div class="stat-item"><div class="val" id="ld-players">0</div><div class="lbl">Players</div></div>
+          <div class="stat-item"><div class="val" id="ld-queue">0</div><div class="lbl">In Queue</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('rooms')">
+        🏢 Live Rooms Explorer <span class="tab-badge" id="tab-rooms-count">0</span>
+      </button>
+      <button class="tab-btn" onclick="switchTab('broadcast')">
+        📢 Server Broadcast
+      </button>
+      <button class="tab-btn" onclick="switchTab('wallet')">
+        💰 Wallet & Transactions
+      </button>
+    </div>
+
+    <!-- TAB 1: Live Rooms -->
+    <div id="tab-content-rooms">
+      <div class="filter-bar">
+        <div class="filter-group">
+          <label style="font-size: 13px; color: var(--text-muted);">Filter Game:</label>
+          <select id="gameFilter" class="select-input" onchange="fetchRooms()">
+            <option value="all">All Games</option>
+            <option value="callbreak">Callbreak</option>
+            <option value="twenty_nine">29 Cards</option>
+            <option value="ludo">Ludo</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Game</th>
+              <th>Room Code</th>
+              <th>Stake</th>
+              <th>Phase</th>
+              <th>Occupancy</th>
+              <th>Players</th>
+              <th>Duration</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="rooms-table-body">
+            <tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 24px;">No active rooms right now.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 2: Broadcast -->
+    <div id="tab-content-broadcast" style="display: none;">
+      <div class="panel-card">
+        <h3 style="margin-bottom: 6px;">📢 Send Live System Announcement</h3>
+        <p style="color: var(--text-muted); font-size: 13px;">Broadcasts an instant real-time banner/emote message to players currently in game matches.</p>
+        <div class="form-row">
+          <select id="broadcastTarget" class="select-input" style="min-width: 160px;">
+            <option value="all">🌐 All 3 Games</option>
+            <option value="callbreak">♠ Callbreak Only</option>
+            <option value="twenty_nine">🂡 29 Cards Only</option>
+            <option value="ludo">🎲 Ludo Only</option>
+          </select>
+          <input type="text" id="broadcastMsg" class="text-input" placeholder="Type announcement message (e.g. Server maintenance in 10 minutes!)..." style="flex: 1;">
+          <button class="btn btn-primary" onclick="sendBroadcast()">Send Announcement</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: Wallet -->
+    <div id="tab-content-wallet" style="display: none;">
+      <div class="panel-card">
+        <h3 style="margin-bottom: 12px;">💰 Pending Deposits & Withdrawals</h3>
+        <div style="display: flex; gap: 16px; margin-bottom: 20px;">
+          <div class="stat-item" style="flex: 1;"><div class="val" id="wallet-pending-topups" style="color: #fbbf24;">0</div><div class="lbl">Pending Top-Ups</div></div>
+          <div class="stat-item" style="flex: 1;"><div class="val" id="wallet-pending-wdraw" style="color: #f43f5e;">0</div><div class="lbl">Pending Withdrawals</div></div>
+          <div class="stat-item" style="flex: 1;"><div class="val" id="wallet-approved-vol" style="color: #34d399;">NPR 0</div><div class="lbl">Total Approved Volume</div></div>
+          <div class="stat-item" style="flex: 1;"><div class="val" id="wallet-payouts-vol" style="color: #60a5fa;">NPR 0</div><div class="lbl">Total Payouts</div></div>
+        </div>
+        <p style="color: var(--text-muted); font-size: 13px;">Deposit and withdrawal requests can be approved/rejected via the Next.js Admin Panel or API endpoints.</p>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.innerText = msg;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 3000);
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      event.currentTarget.classList.add('active');
+
+      document.getElementById('tab-content-rooms').style.display = (tab === 'rooms') ? 'block' : 'none';
+      document.getElementById('tab-content-broadcast').style.display = (tab === 'broadcast') ? 'block' : 'none';
+      document.getElementById('tab-content-wallet').style.display = (tab === 'wallet') ? 'block' : 'none';
+    }
+
+    async function fetchData() {
+      try {
+        const res = await fetch('/api/admin/stats');
+        if (res.ok) {
+          const s = await res.json();
+          document.getElementById('kpi-rooms').innerText = s.activeRooms;
+          document.getElementById('kpi-players').innerText = s.playersInGame;
+          document.getElementById('kpi-queue').innerText = s.playersInQueue;
+          document.getElementById('kpi-mem').innerText = s.memoryAllocMB;
+          document.getElementById('kpi-goroutines').innerText = s.goroutines;
+          document.getElementById('kpi-uptime').innerText = s.uptime;
+          document.getElementById('kpi-goversion').innerText = s.goVersion;
+
+          // Game breakdown
+          document.getElementById('cb-rooms').innerText = s.callbreakRooms;
+          document.getElementById('cb-players').innerText = s.callbreakPlayers;
+          document.getElementById('cb-queue').innerText = s.callbreakQueue;
+
+          document.getElementById('tn-rooms').innerText = s.twentyNineRooms;
+          document.getElementById('tn-players').innerText = s.twentyNinePlayers;
+          document.getElementById('tn-queue').innerText = s.twentyNineQueue;
+
+          document.getElementById('ld-rooms').innerText = s.ludoRooms;
+          document.getElementById('ld-players').innerText = s.ludoPlayers;
+          document.getElementById('ld-queue').innerText = s.ludoQueue;
+
+          // Wallet
+          document.getElementById('wallet-pending-topups').innerText = s.pendingTopups;
+          document.getElementById('wallet-pending-wdraw').innerText = s.pendingWithdrawals;
+          document.getElementById('wallet-approved-vol').innerText = 'NPR ' + s.totalApprovedVolume.toLocaleString();
+          document.getElementById('wallet-payouts-vol').innerText = 'NPR ' + s.totalPayouts.toLocaleString();
+        }
+      } catch (e) {
+        console.error('Error fetching stats:', e);
+      }
+      fetchRooms();
+    }
+
+    async function fetchRooms() {
+      const g = document.getElementById('gameFilter').value;
+      try {
+        const res = await fetch(`/api/admin/rooms?game=${g}`);
+        if (res.ok) {
+          const rooms = await res.json();
+          document.getElementById('tab-rooms-count').innerText = rooms.length;
+          const tbody = document.getElementById('rooms-table-body');
+          if (rooms.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 24px;">No active rooms right now.</td></tr>';
+            return;
+          }
+
+          tbody.innerHTML = rooms.map(r => {
+            const tagClass = 'tag-' + r.game;
+            const gameLabel = (r.game === 'callbreak') ? '♠ Callbreak' : (r.game === 'twenty_nine') ? '🂡 29 Cards' : '🎲 Ludo';
+            const playersHtml = r.players.map(p => `<span class="player-tag">${p.name} ${p.isHuman ? '👤' : '🤖'}</span>`).join(' ');
+
+            return `<tr>
+              <td><span class="tag ${tagClass}">${gameLabel}</span></td>
+              <td><span class="room-code">${r.code}</span> ${r.isPrivate ? '<span style="font-size:10px;color:#94a3b8;">(Private)</span>' : ''}</td>
+              <td>${r.stake}</td>
+              <td>${r.phase}</td>
+              <td>${r.playerCount} players</td>
+              <td><div class="players-list">${playersHtml}</div></td>
+              <td style="color: var(--text-muted);">${r.duration}</td>
+              <td>
+                <button class="btn btn-danger" style="padding: 4px 10px; font-size: 11px;" onclick="closeRoom('${r.code}')">Close</button>
+              </td>
+            </tr>`;
+          }).join('');
+        }
+      } catch (e) {
+        console.error('Error fetching rooms:', e);
+      }
+    }
+
+    async function closeRoom(code) {
+      if (!confirm(`Force close room ${code}?`)) return;
+      try {
+        const res = await fetch(`/api/admin/rooms/${code}/close`, { method: 'POST' });
+        if (res.ok) {
+          showToast(`Room ${code} closed`);
+          fetchData();
+        }
+      } catch (e) {
+        alert('Failed to close room');
+      }
+    }
+
+    async function sendBroadcast() {
+      const msg = document.getElementById('broadcastMsg').value.trim();
+      const target = document.getElementById('broadcastTarget').value;
+      if (!msg) return alert('Please enter announcement text');
+
+      try {
+        const res = await fetch('/api/admin/broadcast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg, game: target })
+        });
+        if (res.ok) {
+          showToast('Announcement sent!');
+          document.getElementById('broadcastMsg').value = '';
+        }
+      } catch (e) {
+        alert('Failed to send announcement');
+      }
+    }
+
+    fetchData();
+    setInterval(fetchData, 3000);
+  </script>
+</body>
+</html>

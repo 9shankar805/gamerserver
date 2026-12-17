@@ -1,0 +1,16 @@
+[
+  {
+    "id": "topup_29a46f8dcf87",
+    "playerId": "TEST_LUDO_1",
+    "playerName": "Player One",
+    "amountCoins": 1000,
+    "amountNpr": 1000,
+    "paymentMethod": "eSewa",
+    "txReference": "TXN-TEST-12345",
+    "screenshotBase64": "",
+    "status": "approved",
+    "rejectionReason": "",
+    "createdAt": "2026-11-08T19:36:21.739512+05:45",
+    "updatedAt": "2026-11-08T19:36:29.278577+05:45"
+  }
+]
