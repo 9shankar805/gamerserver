@@ -17,8 +17,10 @@ import (
 	"callbreak_server_go/pkg/game"
 	"callbreak_server_go/pkg/ludo"
 	"callbreak_server_go/pkg/models"
+	"callbreak_server_go/pkg/ops"
 	"callbreak_server_go/pkg/protocol"
 	"callbreak_server_go/pkg/room"
+	"callbreak_server_go/pkg/security"
 	"callbreak_server_go/pkg/topup"
 	"callbreak_server_go/pkg/twenty_nine"
 	"callbreak_server_go/pkg/wallet"
@@ -44,6 +46,8 @@ func main() {
 	ldRoomManager := ludo.NewRoomManager()
 	walletStore := wallet.NewWalletStore("data")
 	topupStore := topup.NewTopUpStore("data")
+	opsStore := ops.NewOpsStore("data")
+	guard := security.NewGuard("data")
 	adminHandler := admin.NewAdminHandler(cbRoomManager, tnRoomManager, ldRoomManager, walletStore)
 
 	mux := http.NewServeMux()
@@ -126,8 +130,37 @@ func main() {
 	mux.HandleFunc("/api/admin/topups/games", topupStore.HandleAdminGetGames)
 	mux.HandleFunc("/api/admin/topups/packages/update", topupStore.HandleAdminUpdatePackage)
 
-	// CORS Middleware
-	handler := corsMiddleware(mux)
+	// Unified Multi-App Operations APIs (Players, Tournaments, Rewards, Coupons, Logs, Disputes, Staff, Audit)
+	mux.HandleFunc("/api/admin/ops", opsStore.HandleGetOps)
+	mux.HandleFunc("/api/admin/ops/players/", opsStore.HandlePlayerAction)
+	mux.HandleFunc("/api/admin/ops/tournaments", opsStore.HandleCreateTournament)
+	mux.HandleFunc("/api/admin/ops/rewards", opsStore.HandleRewards)
+	mux.HandleFunc("/api/admin/ops/rewards/", opsStore.HandleRewards)
+	mux.HandleFunc("/api/admin/ops/coupons", opsStore.HandleCoupons)
+	mux.HandleFunc("/api/admin/ops/coupons/", opsStore.HandleCoupons)
+	mux.HandleFunc("/api/admin/ops/disputes/", opsStore.HandleDisputes)
+	mux.HandleFunc("/api/admin/ops/notifications", opsStore.HandleNotifications)
+	mux.HandleFunc("/api/admin/ops/staff", opsStore.HandleStaff)
+
+	// Device & Player Ban Management APIs
+	mux.HandleFunc("/api/admin/bans", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			guard.HandleGetBans(w, r)
+		} else {
+			guard.HandleCreateBan(w, r)
+		}
+	})
+	mux.HandleFunc("/api/admin/bans/remove", guard.HandleRemoveBan)
+
+	// App Client Ingestion Endpoints (for Callbreak, 29 Cards, Ludo, TopUp & Tourney, Blocky Quest)
+	mux.HandleFunc("/api/player/register", opsStore.HandleRegisterPlayer)
+	mux.HandleFunc("/api/disputes", opsStore.HandleDisputes)
+	mux.HandleFunc("/api/match-history", opsStore.HandleRecordMatchHistory)
+	mux.HandleFunc("/api/telemetry/crash", opsStore.HandleReportCrash)
+	mux.HandleFunc("/api/telemetry/event", opsStore.HandleReportAnalyticsEvent)
+
+	// Security + CORS Middleware
+	handler := corsMiddleware(guard.Middleware(mux))
 
 	log.Printf("=======================================================")
 	log.Printf("🎮 Tri-Game Master Server listening on :%s", port)
@@ -146,7 +179,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Origin, Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Origin, Content-Type, Authorization, X-Admin-Key, X-Device-Id, X-Player-Id, X-Firebase-AppCheck")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
 			return
