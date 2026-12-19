@@ -45,6 +45,7 @@ func main() {
 	tnRoomManager := twenty_nine.NewRoomManager()
 	ldRoomManager := ludo.NewRoomManager()
 	walletStore := wallet.NewWalletStore("data")
+	tnRoomManager.SetWallet(walletStore)
 	topupStore := topup.NewTopUpStore("data")
 	opsStore := ops.NewOpsStore("data")
 	guard := security.NewGuard("data")
@@ -115,6 +116,7 @@ func main() {
 		}
 	})
 	mux.HandleFunc("/api/player/transactions", walletStore.HandleGetPlayerTransactions)
+	mux.HandleFunc("/api/player/balance", walletStore.HandleGetPlayerBalance)
 
 	// Game Top-Up Catalog, Orders & Multi-Provider Adapter APIs
 	mux.HandleFunc("/api/topups/games", topupStore.HandleGetGames)
@@ -423,11 +425,19 @@ func handleTwentyNineWebSocket(w http.ResponseWriter, r *http.Request, rm *twent
 		case twenty_nine.TypeJoinQueue:
 			var msg twenty_nine.JoinQueueMsg
 			if err := json.Unmarshal(raw, &msg); err == nil {
+				player.WalletID = msg.PlayerID
 				player.DisplayName = msg.DisplayName
 				player.AvatarPath = msg.AvatarPath
 				stake := twenty_nine.StakeLevel(msg.Stake)
 				if stake < twenty_nine.StakeFree || stake > twenty_nine.StakePlatinum {
 					stake = twenty_nine.StakeFree
+				}
+				if fee := stake.EntryFee(); fee > 0 {
+					if rm.Wallet == nil || player.WalletID == "" || rm.Wallet.GetBalance(player.WalletID) < fee {
+						errData, _ := twenty_nine.EncodeError(fmt.Sprintf("Insufficient coins: need %d coins to join", fee))
+						player.Send(errData)
+						continue
+					}
 				}
 				rm.Enqueue(player, stake, onTwentyNineRoomReady)
 			}
@@ -435,11 +445,19 @@ func handleTwentyNineWebSocket(w http.ResponseWriter, r *http.Request, rm *twent
 		case twenty_nine.TypeCreatePrivate:
 			var msg twenty_nine.CreatePrivateMsg
 			if err := json.Unmarshal(raw, &msg); err == nil {
+				player.WalletID = msg.PlayerID
 				player.DisplayName = msg.DisplayName
 				player.AvatarPath = msg.AvatarPath
 				stake := twenty_nine.StakeLevel(msg.Stake)
 				if stake < twenty_nine.StakeFree || stake > twenty_nine.StakePlatinum {
 					stake = twenty_nine.StakeFree
+				}
+				if fee := stake.EntryFee(); fee > 0 {
+					if rm.Wallet == nil || player.WalletID == "" || rm.Wallet.GetBalance(player.WalletID) < fee {
+						errData, _ := twenty_nine.EncodeError(fmt.Sprintf("Insufficient coins: need %d coins to create this table", fee))
+						player.Send(errData)
+						continue
+					}
 				}
 				roomObj := rm.CreatePrivateRoom(player, stake)
 				createdMsg, _ := twenty_nine.EncodeRoomCreated(roomObj.Code)
@@ -451,8 +469,18 @@ func handleTwentyNineWebSocket(w http.ResponseWriter, r *http.Request, rm *twent
 		case twenty_nine.TypeJoinPrivate:
 			var msg twenty_nine.JoinPrivateMsg
 			if err := json.Unmarshal(raw, &msg); err == nil {
+				player.WalletID = msg.PlayerID
 				player.DisplayName = msg.DisplayName
 				player.AvatarPath = msg.AvatarPath
+				if targetRoom := rm.Rooms[msg.RoomCode]; targetRoom != nil {
+					if fee := targetRoom.Stake.EntryFee(); fee > 0 {
+						if rm.Wallet == nil || player.WalletID == "" || rm.Wallet.GetBalance(player.WalletID) < fee {
+							errData, _ := twenty_nine.EncodeError(fmt.Sprintf("Insufficient coins: need %d coins to join this table", fee))
+							player.Send(errData)
+							continue
+						}
+					}
+				}
 				roomObj, errStr := rm.JoinPrivateRoom(player, msg.RoomCode)
 				if errStr != "" {
 					errData, _ := twenty_nine.EncodeError(errStr)
@@ -562,6 +590,34 @@ func parseCardGeneric(val interface{}) (twenty_nine.Card, error) {
 }
 
 func onTwentyNineRoomReady(r *twenty_nine.GameRoom) {
+	if fee := r.Stake.EntryFee(); fee > 0 && r.Wallet != nil {
+		var debited []*twenty_nine.ConnectedPlayer
+		for i := 0; i < 4; i++ {
+			p := r.Seats[i]
+			if p == nil {
+				continue
+			}
+			if p.WalletID == "" {
+				for _, prev := range debited {
+					r.Wallet.Credit(prev.WalletID, fee)
+				}
+				errMsg, _ := twenty_nine.EncodeError("Authentication required for staked tables")
+				r.Broadcast(errMsg)
+				return
+			}
+			if _, ok := r.Wallet.Debit(p.WalletID, fee); !ok {
+				for _, prev := range debited {
+					r.Wallet.Credit(prev.WalletID, fee)
+				}
+				errMsg, _ := twenty_nine.EncodeError("A player has insufficient coins. Match cancelled.")
+				r.Broadcast(errMsg)
+				return
+			}
+			debited = append(debited, p)
+		}
+		r.Pot = fee * 4
+	}
+
 	r.Started = true
 	seats := r.PublicSeats()
 

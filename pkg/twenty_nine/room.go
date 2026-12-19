@@ -2,15 +2,18 @@ package twenty_nine
 
 import (
 	"crypto/rand"
+	"fmt"
 	"math/big"
 	"sync"
 	"time"
 
+	"callbreak_server_go/pkg/wallet"
 	"github.com/gorilla/websocket"
 )
 
 type ConnectedPlayer struct {
 	ID          string
+	WalletID    string
 	Conn        *websocket.Conn
 	writeMu     sync.Mutex
 	DisplayName string
@@ -33,6 +36,9 @@ type GameRoom struct {
 	Code      string
 	IsPrivate bool
 	Stake     StakeLevel
+	Pot       int
+	Settled   bool
+	Wallet    *wallet.WalletStore
 	Seats     [4]*ConnectedPlayer
 	Game      interface{} // *ServerGame29
 	Started   bool
@@ -72,7 +78,16 @@ func (r *GameRoom) PublicSeats() []SeatInfo {
 	for i := 0; i < 4; i++ {
 		p := r.Seats[i]
 		if p == nil {
-			seats[i] = SeatInfo{Seat: i, Empty: true}
+			if r.Started {
+				seats[i] = SeatInfo{
+					Seat:   i,
+					Empty:  false,
+					Name:   fmt.Sprintf("Bot %d", i+1),
+					Avatar: "",
+				}
+			} else {
+				seats[i] = SeatInfo{Seat: i, Empty: true}
+			}
 		} else {
 			seats[i] = SeatInfo{
 				Seat:   i,
@@ -90,20 +105,31 @@ type RoomManager struct {
 	Rooms               map[string]*GameRoom
 	PlayerRooms         map[string]*GameRoom
 	Queues              map[StakeLevel][]*ConnectedPlayer
+	queueTimers         map[StakeLevel]*time.Timer
+	BotFillDelay        time.Duration
+	Wallet              *wallet.WalletStore
 	TotalMatchesStarted int64
 	TotalConnections    int64
 }
 
 func NewRoomManager() *RoomManager {
 	rm := &RoomManager{
-		Rooms:       make(map[string]*GameRoom),
-		PlayerRooms: make(map[string]*GameRoom),
-		Queues:      make(map[StakeLevel][]*ConnectedPlayer),
+		Rooms:        make(map[string]*GameRoom),
+		PlayerRooms:  make(map[string]*GameRoom),
+		Queues:       make(map[StakeLevel][]*ConnectedPlayer),
+		queueTimers:  make(map[StakeLevel]*time.Timer),
+		BotFillDelay: 6 * time.Second,
 	}
 	for s := StakeFree; s <= StakePlatinum; s++ {
 		rm.Queues[s] = make([]*ConnectedPlayer, 0)
 	}
 	return rm
+}
+
+func (rm *RoomManager) SetWallet(w *wallet.WalletStore) {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	rm.Wallet = w
 }
 
 func (rm *RoomManager) GenerateRoomCode() string {
@@ -125,6 +151,7 @@ func (rm *RoomManager) CreatePrivateRoom(player *ConnectedPlayer, stake StakeLev
 		Code:      code,
 		IsPrivate: true,
 		Stake:     stake,
+		Wallet:    rm.Wallet,
 		Started:   false,
 		CreatedAt: time.Now(),
 	}
@@ -174,27 +201,64 @@ func (rm *RoomManager) Enqueue(player *ConnectedPlayer, stake StakeLevel, onRead
 	defer rm.mu.Unlock()
 
 	if len(rm.Queues[stake]) >= 4 {
+		if t, ok := rm.queueTimers[stake]; ok && t != nil {
+			t.Stop()
+			delete(rm.queueTimers, stake)
+		}
 		matched := rm.Queues[stake][:4]
 		rm.Queues[stake] = rm.Queues[stake][4:]
 
-		code := rm.GenerateRoomCode()
-		room := &GameRoom{
-			Code:      code,
-			IsPrivate: false,
-			Stake:     stake,
-			Started:   false,
-			CreatedAt: time.Now(),
-		}
-		for i, p := range matched {
-			p.Seat = i
-			room.Seats[i] = p
-			rm.PlayerRooms[p.ID] = room
-		}
-		rm.Rooms[code] = room
-		rm.TotalMatchesStarted++
-
+		room := rm.createMatchedRoomLocked(stake, matched)
 		go onReady(room)
+		return
 	}
+
+	// Start a backfill timer so solo/partial queues fill empty seats with bots
+	if _, exists := rm.queueTimers[stake]; !exists {
+		delay := rm.BotFillDelay
+		if delay <= 0 {
+			delay = 6 * time.Second
+		}
+		rm.queueTimers[stake] = time.AfterFunc(delay, func() {
+			rm.mu.Lock()
+			delete(rm.queueTimers, stake)
+			q := rm.Queues[stake]
+			if len(q) == 0 {
+				rm.mu.Unlock()
+				return
+			}
+			n := len(q)
+			if n > 4 {
+				n = 4
+			}
+			matched := q[:n]
+			rm.Queues[stake] = q[n:]
+			room := rm.createMatchedRoomLocked(stake, matched)
+			rm.mu.Unlock()
+
+			go onReady(room)
+		})
+	}
+}
+
+func (rm *RoomManager) createMatchedRoomLocked(stake StakeLevel, matched []*ConnectedPlayer) *GameRoom {
+	code := rm.GenerateRoomCode()
+	room := &GameRoom{
+		Code:      code,
+		IsPrivate: false,
+		Stake:     stake,
+		Wallet:    rm.Wallet,
+		Started:   false,
+		CreatedAt: time.Now(),
+	}
+	for i, p := range matched {
+		p.Seat = i
+		room.Seats[i] = p
+		rm.PlayerRooms[p.ID] = room
+	}
+	rm.Rooms[code] = room
+	rm.TotalMatchesStarted++
+	return room
 }
 
 func (rm *RoomManager) HandleDisconnect(player *ConnectedPlayer) {

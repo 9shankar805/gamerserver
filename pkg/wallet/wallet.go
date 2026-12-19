@@ -56,13 +56,14 @@ type WithdrawRecord struct {
 }
 
 type WalletStore struct {
-	mu            sync.RWMutex
-	dataDir       string
-	Config        PaymentConfig
-	Topups        map[string]*TopupRecord
-	Withdrawals   map[string]*WithdrawRecord
-	TopupList     []*TopupRecord
-	WithdrawList  []*WithdrawRecord
+	mu           sync.RWMutex
+	dataDir      string
+	Config       PaymentConfig
+	Topups       map[string]*TopupRecord
+	Withdrawals  map[string]*WithdrawRecord
+	TopupList    []*TopupRecord
+	WithdrawList []*WithdrawRecord
+	Balances     map[string]int
 }
 
 func NewWalletStore(dataDir string) *WalletStore {
@@ -74,6 +75,7 @@ func NewWalletStore(dataDir string) *WalletStore {
 		Withdrawals:  make(map[string]*WithdrawRecord),
 		TopupList:    make([]*TopupRecord, 0),
 		WithdrawList: make([]*WithdrawRecord, 0),
+		Balances:     make(map[string]int),
 		Config: PaymentConfig{
 			QRImageBase64: "",
 			PaymentMethod: "eSewa / Khalti / Bank QR",
@@ -118,6 +120,62 @@ func (s *WalletStore) loadData() {
 			}
 		}
 	}
+
+	balancesPath := filepath.Join(s.dataDir, "balances.json")
+	if data, err := os.ReadFile(balancesPath); err == nil {
+		var b map[string]int
+		if err := json.Unmarshal(data, &b); err == nil && b != nil {
+			s.Balances = b
+		}
+	}
+}
+
+func (s *WalletStore) saveBalancesLocked() {
+	balancesPath := filepath.Join(s.dataDir, "balances.json")
+	if data, err := json.MarshalIndent(s.Balances, "", "  "); err == nil {
+		_ = os.WriteFile(balancesPath, data, 0644)
+	}
+}
+
+// GetBalance returns a player's current coin balance.
+func (s *WalletStore) GetBalance(playerID string) int {
+	if playerID == "" {
+		return 0
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.Balances[playerID]
+}
+
+// Credit adds coins to a player's balance and persists it.
+func (s *WalletStore) Credit(playerID string, amount int) int {
+	if playerID == "" || amount <= 0 {
+		return s.GetBalance(playerID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Balances[playerID] += amount
+	s.saveBalancesLocked()
+	return s.Balances[playerID]
+}
+
+// Debit subtracts coins from a player's balance if sufficient funds exist.
+func (s *WalletStore) Debit(playerID string, amount int) (int, bool) {
+	if amount <= 0 {
+		return s.GetBalance(playerID), true
+	}
+	if playerID == "" {
+		return 0, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.Balances[playerID]
+	if cur < amount {
+		return cur, false
+	}
+	s.Balances[playerID] = cur - amount
+	s.saveBalancesLocked()
+	return s.Balances[playerID], true
 }
 
 func (s *WalletStore) saveConfigLocked() {
@@ -273,15 +331,21 @@ func (s *WalletStore) HandleApproveTopup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	alreadyApproved := rec.Status == "approved"
 	rec.Status = "approved"
 	rec.UpdatedAt = time.Now()
+	if !alreadyApproved && rec.PlayerID != "" && rec.AmountCoins > 0 {
+		s.Balances[rec.PlayerID] += rec.AmountCoins
+		s.saveBalancesLocked()
+	}
+	newBalance := s.Balances[rec.PlayerID]
 	s.saveTopupsLocked()
 	s.mu.Unlock()
 
-	log.Printf("[Wallet] Topup %s APPROVED for %s (+%d coins)", id, rec.PlayerName, rec.AmountCoins)
+	log.Printf("[Wallet] Topup %s APPROVED for %s (+%d coins, balance: %d)", id, rec.PlayerName, rec.AmountCoins, newBalance)
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "record": rec})
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "record": rec, "balance": newBalance})
 }
 
 func (s *WalletStore) HandleRejectTopup(w http.ResponseWriter, r *http.Request) {
@@ -344,6 +408,11 @@ func (s *WalletStore) HandleSubmitWithdraw(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if req.AmountCoins <= 0 {
+		http.Error(w, "Amount must be positive", http.StatusBadRequest)
+		return
+	}
+
 	now := time.Now()
 	rec := &WithdrawRecord{
 		ID:            generateID("wdraw"),
@@ -361,15 +430,23 @@ func (s *WalletStore) HandleSubmitWithdraw(w http.ResponseWriter, r *http.Reques
 	}
 
 	s.mu.Lock()
+	if s.Balances[req.PlayerID] < req.AmountCoins {
+		s.mu.Unlock()
+		http.Error(w, "Insufficient coin balance", http.StatusBadRequest)
+		return
+	}
+	s.Balances[req.PlayerID] -= req.AmountCoins
+	s.saveBalancesLocked()
 	s.Withdrawals[rec.ID] = rec
 	s.WithdrawList = append([]*WithdrawRecord{rec}, s.WithdrawList...)
 	s.saveWithdrawalsLocked()
+	newBalance := s.Balances[req.PlayerID]
 	s.mu.Unlock()
 
-	log.Printf("[Wallet] New withdrawal requested: %s, player: %s, amount: %d coins", rec.ID, rec.PlayerName, rec.AmountCoins)
+	log.Printf("[Wallet] New withdrawal requested: %s, player: %s, amount: %d coins (remaining: %d)", rec.ID, rec.PlayerName, rec.AmountCoins, newBalance)
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "record": rec})
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "record": rec, "balance": newBalance})
 }
 
 func (s *WalletStore) HandleGetWithdrawals(w http.ResponseWriter, r *http.Request) {
@@ -444,9 +521,14 @@ func (s *WalletStore) HandleRejectWithdraw(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	wasPending := rec.Status == "pending"
 	rec.Status = "rejected"
 	rec.RejectionReason = body.Reason
 	rec.UpdatedAt = time.Now()
+	if wasPending && rec.PlayerID != "" && rec.AmountCoins > 0 {
+		s.Balances[rec.PlayerID] += rec.AmountCoins
+		s.saveBalancesLocked()
+	}
 	s.saveWithdrawalsLocked()
 	s.mu.Unlock()
 
@@ -484,10 +566,29 @@ func (s *WalletStore) HandleGetPlayerTransactions(w http.ResponseWriter, r *http
 	}
 
 	resp := map[string]interface{}{
+		"balance":     s.Balances[playerID],
 		"topups":      playerTopups,
 		"withdrawals": playerWithdrawals,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (s *WalletStore) HandleGetPlayerBalance(w http.ResponseWriter, r *http.Request) {
+	playerID := r.URL.Query().Get("playerId")
+	if playerID == "" {
+		playerID = r.URL.Query().Get("player_id")
+	}
+	if playerID == "" {
+		http.Error(w, "Missing playerId", http.StatusBadRequest)
+		return
+	}
+
+	bal := s.GetBalance(playerID)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"playerId": playerID,
+		"balance":  bal,
+	})
 }

@@ -47,18 +47,21 @@ type Envelope struct {
 }
 
 type JoinQueueMsg struct {
+	PlayerID    string `json:"playerId"`
 	DisplayName string `json:"displayName"`
 	AvatarPath  string `json:"avatarPath"`
 	Stake       int    `json:"stake"`
 }
 
 type CreatePrivateMsg struct {
+	PlayerID    string `json:"playerId"`
 	DisplayName string `json:"displayName"`
 	AvatarPath  string `json:"avatarPath"`
 	Stake       int    `json:"stake"`
 }
 
 type JoinPrivateMsg struct {
+	PlayerID    string `json:"playerId"`
 	DisplayName string `json:"displayName"`
 	AvatarPath  string `json:"avatarPath"`
 	RoomCode    string `json:"roomCode"`
@@ -238,11 +241,14 @@ func EncodeRoundEnd(result RoundResult, setScore SetScore) ([]byte, error) {
 	})
 }
 
-func EncodeGameOver(winnerTeam int, setScore SetScore) ([]byte, error) {
+func EncodeGameOver(winnerTeam int, setScore SetScore, totalPot int, partnershipPayout int, payoutPerWinner int) ([]byte, error) {
 	return json.Marshal(map[string]interface{}{
-		"type":       TypeGameOver,
-		"winnerTeam": winnerTeam,
-		"setScore":   setScore,
+		"type":              TypeGameOver,
+		"winnerTeam":        winnerTeam,
+		"setScore":          setScore,
+		"totalPot":          totalPot,
+		"partnershipPayout": partnershipPayout,
+		"payoutPerWinner":   payoutPerWinner,
 	})
 }
 

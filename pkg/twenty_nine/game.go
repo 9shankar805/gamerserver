@@ -178,8 +178,8 @@ func (g *ServerGame29) promptBiddingTurnLocked() {
 			if g.Phase != PhaseBidding29 || g.BiddingTurn != seat || g.disposed {
 				return
 			}
-			botBid, _ := EvaluateHandStrength(turnPlayer.Hand)
-			if botBid >= minBid && botBid <= 28 {
+			botBid, shouldBid := ShouldBotBid(turnPlayer.Hand, seat, g.HighBid, minBid)
+			if shouldBid {
 				g.applyBidLocked(seat, botBid, int(BidNormal))
 			} else {
 				g.applyPassLocked(seat)
@@ -192,8 +192,8 @@ func (g *ServerGame29) promptBiddingTurnLocked() {
 			if g.Phase != PhaseBidding29 || g.BiddingTurn != seat || g.disposed {
 				return
 			}
-			botBid, _ := EvaluateHandStrength(turnPlayer.Hand)
-			if botBid >= minBid && botBid <= 28 {
+			botBid, shouldBid := ShouldBotBid(turnPlayer.Hand, seat, g.HighBid, minBid)
+			if shouldBid {
 				g.applyBidLocked(seat, botBid, int(BidNormal))
 			} else {
 				g.applyPassLocked(seat)
@@ -341,9 +341,15 @@ func (g *ServerGame29) promptPlayTurnLocked() {
 			if g.Phase != PhasePlaying29 || g.TurnSeat != seat || g.disposed {
 				return
 			}
-			// If bot can reveal trump and cannot follow suit, bot may reveal trump
-			if canReveal && !g.TrumpRevealed {
+			// Smart trump reveal: only reveal when bot has trump and needs to ruff
+			if canReveal && !g.TrumpRevealed &&
+				ShouldRevealTrump(turnPlayer.Hand, g.CurrentTrick, g.TrumpSuit, PlayerPosition(seat)) {
 				g.applyTrumpRevealLocked(seat)
+				legal = LegalCards(turnPlayer.Hand, g.CurrentTrick, g.TrumpSuit, g.TrumpRevealed)
+			}
+			// Auto-declare Royals (K+Q of trump) for 4-point bid advantage
+			if CanDeclareRoyals(turnPlayer.Hand, g.TrumpSuit, g.TrumpRevealed, turnPlayer.TricksWon > 0) {
+				g.applyRoyalsLocked(seat)
 			}
 			card := PickCardToPlay(
 				turnPlayer.Hand,
@@ -449,7 +455,28 @@ func (g *ServerGame29) finishRoundLocked(lastTrickWinnerTeam int) {
 		if w != nil {
 			winTeam = *w
 		}
-		overMsg, _ := EncodeGameOver(winTeam, g.SetScore)
+
+		totalPot := 0
+		partnershipPayout := 0
+		payoutPerWinner := 0
+		if g.Room != nil && !g.Room.Settled && g.Room.Pot > 0 && g.Room.Wallet != nil {
+			g.Room.Settled = true
+			totalPot = g.Room.Pot
+			partnershipPayout = (totalPot * 85) / 100
+			payoutPerWinner = partnershipPayout / 2
+			winningSeats := [2]int{0, 2}
+			if winTeam == 1 {
+				winningSeats = [2]int{1, 3}
+			}
+			for _, s := range winningSeats {
+				p := g.Room.Seats[s]
+				if p != nil && p.WalletID != "" && payoutPerWinner > 0 {
+					g.Room.Wallet.Credit(p.WalletID, payoutPerWinner)
+				}
+			}
+		}
+
+		overMsg, _ := EncodeGameOver(winTeam, g.SetScore, totalPot, partnershipPayout, payoutPerWinner)
 		g.Room.Broadcast(overMsg)
 	} else {
 		g.scheduleBot(3500*time.Millisecond, func() {
