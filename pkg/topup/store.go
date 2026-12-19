@@ -534,8 +534,8 @@ func defaultGames() []Game {
 				{Key: "server_id", Label: "Zone ID", Regex: `^[0-9]{4,5}$`, Hint: "4-5 digits"},
 			},
 			Packages: []TopUpPackage{
-				{ID: "pkg_mlbb_86", GameID: "game_mlbb", Name: "86 Diamonds", ItemQuantity: "86 🔷", Price: 1.49, SortOrder: 1, Active: true, Provider: "smileone"},
-				{ID: "pkg_mlbb_172", GameID: "game_mlbb", Name: "172 Diamonds", ItemQuantity: "172 🔷", Price: 2.89, Badge: "Popular", SortOrder: 2, Active: true, Provider: "smileone"},
+				{ID: "pkg_mlbb_86", GameID: "game_mlbb", Name: "86 Diamonds", ItemQuantity: "86 🔷", Price: 1.49, SortOrder: 1, Active: true, Provider: "moogold"},
+				{ID: "pkg_mlbb_172", GameID: "game_mlbb", Name: "172 Diamonds", ItemQuantity: "172 🔷", Price: 2.89, Badge: "Popular", SortOrder: 2, Active: true, Provider: "moogold"},
 			},
 		},
 		{
@@ -545,7 +545,7 @@ func defaultGames() []Game {
 				{Key: "player_id", Label: "Roblox Username", Regex: `^.{3,20}$`, Hint: "Your Roblox handle"},
 			},
 			Packages: []TopUpPackage{
-				{ID: "pkg_rbx_400", GameID: "game_roblox", Name: "400 Robux", ItemQuantity: "400 R$", Price: 4.89, Badge: "Popular", SortOrder: 1, Active: true, Provider: "reloadly"},
+				{ID: "pkg_rbx_400", GameID: "game_roblox", Name: "400 Robux", ItemQuantity: "400 R$", Price: 4.89, Badge: "Popular", SortOrder: 1, Active: true, Provider: "moogold"},
 			},
 		},
 	}
