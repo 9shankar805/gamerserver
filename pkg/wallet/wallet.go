@@ -55,6 +55,18 @@ type WithdrawRecord struct {
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
+type MatchEarningRecord struct {
+	ID        string    `json:"id"`
+	PlayerID  string    `json:"playerId"`
+	RoomCode  string    `json:"roomCode"`
+	EntryFee  int       `json:"entryFee"`
+	TotalPot  int       `json:"totalPot"`
+	Won       bool      `json:"won"`
+	Payout    int       `json:"payout"`
+	Net       int       `json:"net"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type WalletStore struct {
 	mu           sync.RWMutex
 	dataDir      string
@@ -64,6 +76,9 @@ type WalletStore struct {
 	TopupList    []*TopupRecord
 	WithdrawList []*WithdrawRecord
 	Balances     map[string]int
+	TotalEarned  map[string]int
+	TotalStaked  map[string]int
+	EarningList  []*MatchEarningRecord
 }
 
 func NewWalletStore(dataDir string) *WalletStore {
@@ -76,6 +91,9 @@ func NewWalletStore(dataDir string) *WalletStore {
 		TopupList:    make([]*TopupRecord, 0),
 		WithdrawList: make([]*WithdrawRecord, 0),
 		Balances:     make(map[string]int),
+		TotalEarned:  make(map[string]int),
+		TotalStaked:  make(map[string]int),
+		EarningList:  make([]*MatchEarningRecord, 0),
 		Config: PaymentConfig{
 			QRImageBase64: "",
 			PaymentMethod: "eSewa / Khalti / Bank QR",
@@ -128,6 +146,57 @@ func (s *WalletStore) loadData() {
 			s.Balances = b
 		}
 	}
+
+	earningsPath := filepath.Join(s.dataDir, "earnings.json")
+	if data, err := os.ReadFile(earningsPath); err == nil {
+		var list []*MatchEarningRecord
+		if err := json.Unmarshal(data, &list); err == nil {
+			s.EarningList = list
+			for _, e := range list {
+				s.TotalStaked[e.PlayerID] += e.EntryFee
+				if e.Won {
+					s.TotalEarned[e.PlayerID] += e.Payout
+				}
+			}
+		}
+	}
+}
+
+func (s *WalletStore) saveEarningsLocked() {
+	earningsPath := filepath.Join(s.dataDir, "earnings.json")
+	if data, err := json.MarshalIndent(s.EarningList, "", "  "); err == nil {
+		_ = os.WriteFile(earningsPath, data, 0644)
+	}
+}
+
+// RecordMatchEarning records a player's staked match outcome (win or loss) and updates totals.
+func (s *WalletStore) RecordMatchEarning(playerID, roomCode string, entryFee, totalPot int, won bool, payout int) {
+	if playerID == "" || entryFee <= 0 {
+		return
+	}
+	net := -entryFee
+	if won {
+		net = payout - entryFee
+	}
+	rec := &MatchEarningRecord{
+		ID:        generateID("match"),
+		PlayerID:  playerID,
+		RoomCode:  roomCode,
+		EntryFee:  entryFee,
+		TotalPot:  totalPot,
+		Won:       won,
+		Payout:    payout,
+		Net:       net,
+		CreatedAt: time.Now(),
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.TotalStaked[playerID] += entryFee
+	if won && payout > 0 {
+		s.TotalEarned[playerID] += payout
+	}
+	s.EarningList = append([]*MatchEarningRecord{rec}, s.EarningList...)
+	s.saveEarningsLocked()
 }
 
 func (s *WalletStore) saveBalancesLocked() {
@@ -408,8 +477,8 @@ func (s *WalletStore) HandleSubmitWithdraw(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if req.AmountCoins <= 0 {
-		http.Error(w, "Amount must be positive", http.StatusBadRequest)
+	if req.AmountCoins < 100 {
+		http.Error(w, "Minimum withdrawal is 100 coins", http.StatusBadRequest)
 		return
 	}
 
@@ -565,10 +634,20 @@ func (s *WalletStore) HandleGetPlayerTransactions(w http.ResponseWriter, r *http
 		}
 	}
 
+	var playerEarnings []*MatchEarningRecord
+	for _, e := range s.EarningList {
+		if e.PlayerID == playerID {
+			playerEarnings = append(playerEarnings, e)
+		}
+	}
+
 	resp := map[string]interface{}{
-		"balance":     s.Balances[playerID],
-		"topups":      playerTopups,
-		"withdrawals": playerWithdrawals,
+		"balance":       s.Balances[playerID],
+		"totalEarned":   s.TotalEarned[playerID],
+		"totalStaked":   s.TotalStaked[playerID],
+		"topups":        playerTopups,
+		"withdrawals":   playerWithdrawals,
+		"matchEarnings": playerEarnings,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -585,10 +664,29 @@ func (s *WalletStore) HandleGetPlayerBalance(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	bal := s.GetBalance(playerID)
+	s.mu.RLock()
+	bal := s.Balances[playerID]
+	earned := s.TotalEarned[playerID]
+	staked := s.TotalStaked[playerID]
+	onlineGames := 0
+	onlineWins := 0
+	for _, e := range s.EarningList {
+		if e.PlayerID == playerID {
+			onlineGames++
+			if e.Won {
+				onlineWins++
+			}
+		}
+	}
+	s.mu.RUnlock()
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"playerId": playerID,
-		"balance":  bal,
+		"playerId":    playerID,
+		"balance":     bal,
+		"totalEarned": earned,
+		"totalStaked": staked,
+		"onlineGames": onlineGames,
+		"onlineWins":  onlineWins,
 	})
 }

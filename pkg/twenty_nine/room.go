@@ -319,6 +319,50 @@ func (rm *RoomManager) RoomOf(playerID string) *GameRoom {
 	return rm.PlayerRooms[playerID]
 }
 
+type OpenRoomInfo struct {
+	Code       string `json:"code"`
+	HostName   string `json:"hostName"`
+	Stake      int    `json:"stake"`
+	StakeLabel string `json:"stakeLabel"`
+	EntryFee   int    `json:"entryFee"`
+	Players    int    `json:"players"`
+	MaxPlayers int    `json:"maxPlayers"`
+}
+
+func (rm *RoomManager) GetOpenRooms() []OpenRoomInfo {
+	rm.mu.RLock()
+	defer rm.mu.RUnlock()
+	list := make([]OpenRoomInfo, 0)
+	for _, r := range rm.Rooms {
+		r.mu.RLock()
+		if !r.Started {
+			count := 0
+			hostName := "Player"
+			for _, p := range r.Seats {
+				if p != nil {
+					if count == 0 && p.DisplayName != "" {
+						hostName = p.DisplayName
+					}
+					count++
+				}
+			}
+			if count > 0 && count < 4 {
+				list = append(list, OpenRoomInfo{
+					Code:       r.Code,
+					HostName:   hostName,
+					Stake:      int(r.Stake),
+					StakeLabel: r.Stake.Label(),
+					EntryFee:   r.Stake.EntryFee(),
+					Players:    count,
+					MaxPlayers: 4,
+				})
+			}
+		}
+		r.mu.RUnlock()
+	}
+	return list
+}
+
 func (rm *RoomManager) GetAllRooms() []*GameRoom {
 	rm.mu.RLock()
 	defer rm.mu.RUnlock()

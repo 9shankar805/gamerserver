@@ -464,15 +464,19 @@ func (g *ServerGame29) finishRoundLocked(lastTrickWinnerTeam int) {
 			totalPot = g.Room.Pot
 			partnershipPayout = (totalPot * 85) / 100
 			payoutPerWinner = partnershipPayout / 2
-			winningSeats := [2]int{0, 2}
-			if winTeam == 1 {
-				winningSeats = [2]int{1, 3}
-			}
-			for _, s := range winningSeats {
-				p := g.Room.Seats[s]
-				if p != nil && p.WalletID != "" && payoutPerWinner > 0 {
-					g.Room.Wallet.Credit(p.WalletID, payoutPerWinner)
+			entryFee := g.Room.Stake.EntryFee()
+			for seatIdx := 0; seatIdx < 4; seatIdx++ {
+				p := g.Room.Seats[seatIdx]
+				if p == nil || p.WalletID == "" {
+					continue
 				}
+				won := seatIdx%2 == winTeam
+				payout := 0
+				if won && payoutPerWinner > 0 {
+					payout = payoutPerWinner
+					g.Room.Wallet.Credit(p.WalletID, payout)
+				}
+				g.Room.Wallet.RecordMatchEarning(p.WalletID, g.Room.Code, entryFee, totalPot, won, payout)
 			}
 		}
 

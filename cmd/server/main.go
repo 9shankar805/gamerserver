@@ -117,6 +117,12 @@ func main() {
 	})
 	mux.HandleFunc("/api/player/transactions", walletStore.HandleGetPlayerTransactions)
 	mux.HandleFunc("/api/player/balance", walletStore.HandleGetPlayerBalance)
+	mux.HandleFunc("/api/twenty_nine/rooms", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"rooms": tnRoomManager.GetOpenRooms(),
+		})
+	})
 
 	// Game Top-Up Catalog, Orders & Multi-Provider Adapter APIs
 	mux.HandleFunc("/api/topups/games", topupStore.HandleGetGames)
