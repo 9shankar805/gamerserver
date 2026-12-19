@@ -39,6 +39,7 @@ const (
 	TypeRoundEnd           = "round_end"
 	TypeGameOver           = "game_over"
 	TypeEmote              = "emote"
+	TypeTurnChanged        = "turn_changed"
 	TypeError              = "error"
 	TypePing               = "ping"
 )
@@ -261,6 +262,15 @@ func EncodeEmote(seat int, emote string) ([]byte, error) {
 		"type":  TypeEmote,
 		"seat":  seat,
 		"emote": emote,
+	})
+}
+
+func EncodeTurnChanged(seat int, phase string, turnSeconds int) ([]byte, error) {
+	return json.Marshal(map[string]interface{}{
+		"type":        TypeTurnChanged,
+		"seat":        seat,
+		"phase":       phase,
+		"turnSeconds": turnSeconds,
 	})
 }
 

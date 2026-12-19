@@ -165,14 +165,16 @@ func (g *ServerGame29) promptBiddingTurnLocked() {
 
 	seat := g.BiddingTurn
 	if turnPlayer.IsHuman {
+		turnBroadcast, _ := EncodeTurnChanged(seat, "bidding", 30)
+		g.Room.Broadcast(turnBroadcast)
 		cp := g.Room.Seats[g.BiddingTurn]
 		if cp != nil {
 			sug, _ := EvaluateHandStrength(turnPlayer.Hand)
-			turnMsg, _ := EncodeYourTurnBid(g.HighBid.Amount, minBid, sug, 15)
+			turnMsg, _ := EncodeYourTurnBid(g.HighBid.Amount, minBid, sug, 30)
 			cp.Send(turnMsg)
 		}
-		// 15 seconds human bidding timeout: auto-pass
-		g.scheduleAction(15*time.Second, func() {
+		// 30 seconds human bidding timeout: auto-pass
+		g.scheduleAction(30*time.Second, func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			if g.Phase != PhaseBidding29 || g.BiddingTurn != seat || g.disposed {
@@ -228,13 +230,15 @@ func (g *ServerGame29) finishBiddingLocked() {
 	bidder := g.Players[bidderSeat]
 
 	if bidder.IsHuman {
+		turnBroadcast, _ := EncodeTurnChanged(bidderSeat, "trump_selection", 30)
+		g.Room.Broadcast(turnBroadcast)
 		cp := g.Room.Seats[bidderSeat]
 		if cp != nil {
-			selMsg, _ := EncodeYourTurnTrumpSelect(15)
+			selMsg, _ := EncodeYourTurnTrumpSelect(30)
 			cp.Send(selMsg)
 		}
-		// 15 seconds human trump selection timeout: auto-pick strongest suit
-		g.scheduleAction(15*time.Second, func() {
+		// 30 seconds human trump selection timeout: auto-pick strongest suit
+		g.scheduleAction(30*time.Second, func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			if g.Phase != PhaseTrumpSelection29 || g.disposed {
@@ -304,13 +308,15 @@ func (g *ServerGame29) promptPlayTurnLocked() {
 
 	seat := g.TurnSeat
 	if turnPlayer.IsHuman {
+		turnBroadcast, _ := EncodeTurnChanged(seat, "playing", 30)
+		g.Room.Broadcast(turnBroadcast)
 		cp := g.Room.Seats[g.TurnSeat]
 		if cp != nil {
-			turnMsg, _ := EncodeYourTurnPlay(legal, canReveal, canRoyals, 15)
+			turnMsg, _ := EncodeYourTurnPlay(legal, canReveal, canRoyals, 30)
 			cp.Send(turnMsg)
 		}
-		// 15 seconds human card play timeout: auto-play best legal move with AI fallback
-		g.scheduleAction(15*time.Second, func() {
+		// 30 seconds human card play timeout: auto-play best legal move with AI fallback
+		g.scheduleAction(30*time.Second, func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			if g.Phase != PhasePlaying29 || g.TurnSeat != seat || g.disposed {
