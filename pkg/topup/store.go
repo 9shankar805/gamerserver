@@ -3,6 +3,7 @@ package topup
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,15 +12,29 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"callbreak_server_go/pkg/wallet"
 )
 
+type EngagementHook interface {
+	RedeemPointsForOrder(userID string, orderPrice float64) (int, float64)
+	AwardOrderPoints(userID string, amountSpent float64)
+}
+
+type PushNotifier interface {
+	SendToPlayer(playerID, title, body string)
+}
+
 type TopUpStore struct {
-	mu      sync.RWMutex
-	dataDir string
-	games   []Game
-	orders  map[string]*TopUpOrder
-	byIdemp map[string]string
-	router  *ProviderRouter
+	mu         sync.RWMutex
+	dataDir    string
+	games      []Game
+	orders     map[string]*TopUpOrder
+	byIdemp    map[string]string
+	router     *ProviderRouter
+	wallet     *wallet.WalletStore
+	engagement EngagementHook
+	notifier   PushNotifier
 }
 
 func NewTopUpStore(dataDir string) *TopUpStore {
@@ -31,6 +46,24 @@ func NewTopUpStore(dataDir string) *TopUpStore {
 	}
 	s.load()
 	return s
+}
+
+func (s *TopUpStore) SetWallet(w *wallet.WalletStore) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wallet = w
+}
+
+func (s *TopUpStore) SetEngagement(e EngagementHook) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.engagement = e
+}
+
+func (s *TopUpStore) SetNotifier(n PushNotifier) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notifier = n
 }
 
 func (s *TopUpStore) load() {
@@ -317,22 +350,59 @@ func (s *TopUpStore) HandleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	finalAmount := foundPkg.Price
+	ptsRedeemed := 0
+	discountAmt := 0.0
+	if req.UsePoints && s.engagement != nil {
+		ptsRedeemed, discountAmt = s.engagement.RedeemPointsForOrder(userID, foundPkg.Price)
+		if discountAmt > 0 {
+			finalAmount = math.Round((foundPkg.Price-discountAmt)*100) / 100
+			if finalAmount < 0.01 {
+				finalAmount = 0.01
+			}
+		}
+	}
+
+	debitCoins := 0
+	if payMethod == "wallet" {
+		if userID == "" || userID == "usr_guest" {
+			s.mu.Unlock()
+			writeErr(w, http.StatusUnauthorized, "Please sign in to pay with Escrow Wallet")
+			return
+		}
+		debitCoins = int(math.Ceil(finalAmount))
+		if debitCoins < 1 {
+			debitCoins = 1
+		}
+		if s.wallet != nil {
+			if _, ok := s.wallet.Debit(userID, debitCoins); !ok {
+				s.mu.Unlock()
+				writeErr(w, http.StatusBadRequest, "Insufficient Escrow Wallet balance")
+				return
+			}
+		}
+	}
+
 	order := &TopUpOrder{
 		ID:               orderID,
 		UserID:           userID,
 		GameID:           foundGame.ID,
 		PackageID:        foundPkg.ID,
 		PlayerDetails:    req.PlayerDetails,
-		Amount:           foundPkg.Price,
+		Amount:           finalAmount,
+		OriginalAmount:   foundPkg.Price,
+		PointsRedeemed:   ptsRedeemed,
+		DiscountAmount:   discountAmt,
 		PaymentMethod:    payMethod,
 		PaymentReference: payRef,
 		Status:           "PENDING_PAYMENT",
-		IdempotencyKey: req.IdempotencyKey,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		IdempotencyKey:   req.IdempotencyKey,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
 	gameCopy := *foundGame
 	pkgCopy := *foundPkg
+	walletRef := s.wallet
 	s.orders[orderID] = order
 	if req.IdempotencyKey != "" {
 		s.byIdemp[req.IdempotencyKey] = orderID
@@ -353,6 +423,9 @@ func (s *TopUpStore) HandleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		order.Status = res.Status
 		if res.Status == "FAILED" {
 			order.DeliveryError = res.Message
+			if walletRef != nil && debitCoins > 0 {
+				walletRef.Credit(userID, debitCoins)
+			}
 		}
 		order.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		s.saveOrdersLocked()
@@ -494,7 +567,17 @@ func (s *TopUpStore) HandleAdminOrderAction(w http.ResponseWriter, r *http.Reque
 		}
 		order.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		s.saveOrdersLocked()
+		engRef := s.engagement
+		notifRef := s.notifier
+		uid := order.UserID
+		amt := order.Amount
 		s.mu.Unlock()
+		if engRef != nil {
+			engRef.AwardOrderPoints(uid, amt)
+		}
+		if notifRef != nil {
+			notifRef.SendToPlayer(uid, "Top-Up Delivered!", fmt.Sprintf("Your order %s has been delivered. You also earned +1 Bonus Spin!", order.ID))
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "order": order})
 		return
 	}
@@ -512,7 +595,12 @@ func (s *TopUpStore) HandleAdminOrderAction(w http.ResponseWriter, r *http.Reque
 		order.DeliveryError = reason
 		order.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		s.saveOrdersLocked()
+		notifRef := s.notifier
+		uid := order.UserID
 		s.mu.Unlock()
+		if notifRef != nil {
+			notifRef.SendToPlayer(uid, "Top-Up Order Rejected", fmt.Sprintf("Order %s: %s", order.ID, reason))
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "order": order})
 		return
 	}
@@ -626,6 +714,224 @@ func (s *TopUpStore) HandleAdminUpdatePackage(w http.ResponseWriter, r *http.Req
 		}
 	}
 	writeErr(w, http.StatusNotFound, "game or package not found")
+}
+
+func (s *TopUpStore) HandleAdminCreateGame(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		ID                   string                   `json:"id"`
+		Name                 string                   `json:"name"`
+		Slug                 string                   `json:"slug"`
+		Category             string                   `json:"category"`
+		Icon                 string                   `json:"icon"`
+		Banner               string                   `json:"banner"`
+		DeliveryMethod       string                   `json:"deliveryMethod"`
+		RequiredPlayerFields []PlayerFieldRequirement `json:"requiredPlayerFields"`
+		InitialPackage       *struct {
+			Name         string  `json:"name"`
+			ItemQuantity string  `json:"itemQuantity"`
+			Price        float64 `json:"price"`
+			Badge        string  `json:"badge"`
+			Provider     string  `json:"provider"`
+			ProviderSKU  string  `json:"providerSku"`
+		} `json:"initialPackage"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		writeErr(w, http.StatusBadRequest, "game name is required")
+		return
+	}
+
+	slug := strings.TrimSpace(req.Slug)
+	if slug == "" {
+		slug = strings.ToLower(regexp.MustCompile(`[^a-zA-Z0-9]+`).ReplaceAllString(name, "-"))
+		slug = strings.Trim(slug, "-")
+	}
+	gameID := strings.TrimSpace(req.ID)
+	if gameID == "" {
+		gameID = "game_" + strings.ReplaceAll(slug, "-", "_")
+	}
+	if req.Category == "" {
+		req.Category = "Battle Royale"
+	}
+	if req.Icon == "" {
+		req.Icon = "🎮"
+	}
+	if req.Banner == "" {
+		req.Banner = "assets/games/battleground.webp"
+	}
+	if req.DeliveryMethod == "" {
+		req.DeliveryMethod = "auto_api"
+	}
+	if len(req.RequiredPlayerFields) == 0 {
+		req.RequiredPlayerFields = []PlayerFieldRequirement{
+			{Key: "player_id", Label: "Player UID", Regex: `^.+$`, Hint: "Enter Player ID"},
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, g := range s.games {
+		if g.ID == gameID {
+			writeErr(w, http.StatusConflict, "game with this ID already exists")
+			return
+		}
+	}
+
+	var pkgs []TopUpPackage
+	if req.InitialPackage != nil && strings.TrimSpace(req.InitialPackage.Name) != "" {
+		prov := strings.ToLower(strings.TrimSpace(req.InitialPackage.Provider))
+		if prov == "" {
+			prov = "manual"
+		}
+		qty := strings.TrimSpace(req.InitialPackage.ItemQuantity)
+		if qty == "" {
+			qty = req.InitialPackage.Name
+		}
+		price := req.InitialPackage.Price
+		if price <= 0 {
+			price = 0.99
+		}
+		pkgs = append(pkgs, TopUpPackage{
+			ID:           "pkg_" + newRandHex(4),
+			GameID:       gameID,
+			Name:         strings.TrimSpace(req.InitialPackage.Name),
+			ItemQuantity: qty,
+			Price:        price,
+			Badge:        strings.TrimSpace(req.InitialPackage.Badge),
+			SortOrder:    1,
+			Active:       true,
+			Provider:     prov,
+			ProviderSKU:  strings.TrimSpace(req.InitialPackage.ProviderSKU),
+		})
+	}
+
+	newGame := Game{
+		ID:                   gameID,
+		Name:                 name,
+		Slug:                 slug,
+		Category:             req.Category,
+		Icon:                 req.Icon,
+		Banner:               req.Banner,
+		Active:               true,
+		DeliveryMethod:       req.DeliveryMethod,
+		RequiredPlayerFields: req.RequiredPlayerFields,
+		Packages:             pkgs,
+	}
+	s.games = append(s.games, newGame)
+	s.saveCatalogLocked()
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "game": newGame, "id": newGame.ID})
+}
+
+func (s *TopUpStore) MetricsSnapshot() (gamesCount int, ordersCount int, gmv float64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, g := range s.games {
+		if g.Active {
+			gamesCount++
+		}
+	}
+	ordersCount = len(s.orders)
+	for _, o := range s.orders {
+		if o.Status == "DELIVERED" || o.Status == "PROCESSING" {
+			gmv += o.Amount
+		}
+	}
+	return gamesCount, ordersCount, gmv
+}
+
+func (s *TopUpStore) HandleAdminToggleGame(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		GameID string `json:"gameId"`
+		Active bool   `json:"active"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.games {
+		if s.games[i].ID == req.GameID {
+			s.games[i].Active = req.Active
+			s.saveCatalogLocked()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "game": s.games[i]})
+			return
+		}
+	}
+	writeErr(w, http.StatusNotFound, "game not found")
+}
+
+func (s *TopUpStore) HandleAdminCreatePackage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		GameID       string  `json:"gameId"`
+		Name         string  `json:"name"`
+		ItemQuantity string  `json:"itemQuantity"`
+		Price        float64 `json:"price"`
+		Badge        string  `json:"badge"`
+		Provider     string  `json:"provider"`
+		ProviderSKU  string  `json:"providerSku"`
+		SortOrder    int     `json:"sortOrder"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if req.GameID == "" || strings.TrimSpace(req.Name) == "" || req.Price <= 0 {
+		writeErr(w, http.StatusBadRequest, "gameId, name, and positive price are required")
+		return
+	}
+	prov := strings.ToLower(strings.TrimSpace(req.Provider))
+	if prov == "" {
+		prov = "manual"
+	}
+	qty := strings.TrimSpace(req.ItemQuantity)
+	if qty == "" {
+		qty = strings.TrimSpace(req.Name)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.games {
+		if s.games[i].ID == req.GameID {
+			sortOrder := req.SortOrder
+			if sortOrder <= 0 {
+				sortOrder = len(s.games[i].Packages) + 1
+			}
+			pkg := TopUpPackage{
+				ID:           "pkg_" + newRandHex(4),
+				GameID:       req.GameID,
+				Name:         strings.TrimSpace(req.Name),
+				ItemQuantity: qty,
+				Price:        req.Price,
+				Badge:        strings.TrimSpace(req.Badge),
+				SortOrder:    sortOrder,
+				Active:       true,
+				Provider:     prov,
+				ProviderSKU:  strings.TrimSpace(req.ProviderSKU),
+			}
+			s.games[i].Packages = append(s.games[i].Packages, pkg)
+			s.saveCatalogLocked()
+			writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "package": pkg, "id": pkg.ID})
+			return
+		}
+	}
+	writeErr(w, http.StatusNotFound, "game not found")
 }
 
 func defaultGames() []Game {

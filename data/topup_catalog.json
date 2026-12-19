@@ -169,5 +169,45 @@
         "provider": "moogold"
       }
     ]
+  },
+  {
+    "id": "game_valorant",
+    "name": "Valorant",
+    "slug": "valorant",
+    "category": "FPS",
+    "icon": "🎯",
+    "banner": "assets/games/battleground.webp",
+    "active": true,
+    "delivery_method": "auto_api",
+    "required_player_fields": [
+      {
+        "key": "player_id",
+        "label": "Player UID",
+        "regex": "^.+$",
+        "hint": "Enter Player ID"
+      }
+    ],
+    "packages": [
+      {
+        "id": "pkg_d311f69c",
+        "game_id": "game_valorant",
+        "name": "475 VP",
+        "item_quantity": "475 VP",
+        "price": 4.89,
+        "sort_order": 1,
+        "active": true,
+        "provider": "manual"
+      },
+      {
+        "id": "pkg_e97c6480",
+        "game_id": "game_valorant",
+        "name": "1000 VP",
+        "item_quantity": "1000 VP",
+        "price": 9.79,
+        "sort_order": 2,
+        "active": true,
+        "provider": "manual"
+      }
+    ]
   }
 ]

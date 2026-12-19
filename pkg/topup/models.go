@@ -42,6 +42,9 @@ type TopUpOrder struct {
 	PackageID      string            `json:"package_id"`
 	PlayerDetails  map[string]string `json:"player_details"`
 	Amount           float64           `json:"amount"`
+	OriginalAmount   float64           `json:"original_amount,omitempty"`
+	PointsRedeemed   int               `json:"points_redeemed,omitempty"`
+	DiscountAmount   float64           `json:"discount_amount,omitempty"`
 	PaymentMethod    string            `json:"payment_method"`
 	PaymentReference string            `json:"payment_reference,omitempty"`
 	Status           string            `json:"status"`
@@ -65,7 +68,9 @@ type CreateOrderRequest struct {
 	PaymentReference string            `json:"paymentReference"`
 	PaymentRefSnake  string            `json:"payment_reference"`
 	IdempotencyKey   string            `json:"idempotencyKey"`
-	IdempKeySnake  string            `json:"idempotency_key"`
+	IdempKeySnake    string            `json:"idempotency_key"`
+	UsePoints        bool              `json:"usePoints"`
+	UsePointsSnake   bool              `json:"use_points"`
 }
 
 func (r *CreateOrderRequest) Normalize() {
@@ -86,6 +91,9 @@ func (r *CreateOrderRequest) Normalize() {
 	}
 	if r.IdempotencyKey == "" {
 		r.IdempotencyKey = r.IdempKeySnake
+	}
+	if !r.UsePoints {
+		r.UsePoints = r.UsePointsSnake
 	}
 }
 

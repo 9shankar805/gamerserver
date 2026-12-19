@@ -17,7 +17,9 @@ import (
 	"callbreak_server_go/pkg/game"
 	"callbreak_server_go/pkg/ludo"
 	"callbreak_server_go/pkg/models"
+	"callbreak_server_go/pkg/notify"
 	"callbreak_server_go/pkg/ops"
+	"callbreak_server_go/pkg/platform"
 	"callbreak_server_go/pkg/protocol"
 	"callbreak_server_go/pkg/room"
 	"callbreak_server_go/pkg/security"
@@ -70,7 +72,13 @@ func main() {
 	walletStore := wallet.NewWalletStore("data")
 	tnRoomManager.SetWallet(walletStore)
 	topupStore := topup.NewTopUpStore("data")
+	topupStore.SetWallet(walletStore)
+	fcmService := notify.NewFCMService("data")
+	topupStore.SetNotifier(fcmService)
+	platformStore := platform.NewPlatformStore("data", walletStore, topupStore)
+	topupStore.SetEngagement(platformStore)
 	opsStore := ops.NewOpsStore("data")
+	opsStore.SetNotifier(fcmService)
 	guard := security.NewGuard("data")
 	adminHandler := admin.NewAdminHandler(cbRoomManager, tnRoomManager, ldRoomManager, walletStore)
 
@@ -160,7 +168,33 @@ func main() {
 	mux.HandleFunc("/api/admin/topups/orders", topupStore.HandleAdminGetOrders)
 	mux.HandleFunc("/api/admin/topups/orders/", topupStore.HandleAdminOrderAction)
 	mux.HandleFunc("/api/admin/topups/games", topupStore.HandleAdminGetGames)
+	mux.HandleFunc("/api/admin/topups/games/create", topupStore.HandleAdminCreateGame)
+	mux.HandleFunc("/api/admin/topups/games/toggle", topupStore.HandleAdminToggleGame)
+	mux.HandleFunc("/api/admin/topups/packages/create", topupStore.HandleAdminCreatePackage)
 	mux.HandleFunc("/api/admin/topups/packages/update", topupStore.HandleAdminUpdatePackage)
+
+	// Tournaments, Leaderboard, Metrics, Arcade Rewards, AI & Live Support Chat
+	mux.HandleFunc("/api/tournaments", platformStore.HandleGetTournaments)
+	mux.HandleFunc("/api/tournaments/", platformStore.HandleTournamentAction)
+	mux.HandleFunc("/api/me/tournaments", platformStore.HandleMyTournaments)
+	mux.HandleFunc("/api/admin/tournaments/create", platformStore.HandleAdminCreateTournament)
+	mux.HandleFunc("/api/admin/tournaments/", platformStore.HandleAdminReleaseRoom)
+	mux.HandleFunc("/api/leaderboard", platformStore.HandleLeaderboard)
+	mux.HandleFunc("/api/platform/metrics", platformStore.HandlePlatformMetrics)
+	mux.HandleFunc("/api/arcade/reward", platformStore.HandleArcadeReward)
+	mux.HandleFunc("/api/ai/tools", platformStore.HandleAiTools)
+	mux.HandleFunc("/api/ai/my-subscriptions", platformStore.HandleMyAiSubscriptions)
+	mux.HandleFunc("/api/admin/ai/keys", platformStore.HandleAdminAiKeys)
+	mux.HandleFunc("/api/admin/ai/keys/", platformStore.HandleAdminDeleteAiKey)
+	mux.HandleFunc("/api/chat/unread-count", platformStore.HandleChatUnreadCount)
+	mux.HandleFunc("/api/chat/threads", platformStore.HandleChatThreads)
+	mux.HandleFunc("/api/chat/threads/", platformStore.HandleChatThreadMessages)
+	mux.HandleFunc("/api/chat/send", platformStore.HandleChatSend)
+
+	// Engagement: Daily Check-In Streak, Lucky Spin, TnT Points & VIP Tiers
+	mux.HandleFunc("/api/engagement/status", platformStore.HandleEngagementStatus)
+	mux.HandleFunc("/api/engagement/checkin", platformStore.HandleEngagementCheckIn)
+	mux.HandleFunc("/api/engagement/spin", platformStore.HandleEngagementSpin)
 
 	// Unified Multi-App Operations APIs (Players, Tournaments, Rewards, Coupons, Logs, Disputes, Staff, Audit)
 	mux.HandleFunc("/api/admin/login", opsStore.HandleAdminLogin)
@@ -187,6 +221,7 @@ func main() {
 
 	// App Client Ingestion Endpoints (for Callbreak, 29 Cards, Ludo, TopUp & Tourney, Blocky Quest)
 	mux.HandleFunc("/api/player/register", opsStore.HandleRegisterPlayer)
+	mux.HandleFunc("/api/player/fcm-token", fcmService.HandleRegisterToken)
 	mux.HandleFunc("/api/disputes", opsStore.HandleDisputes)
 	mux.HandleFunc("/api/match-history", opsStore.HandleRecordMatchHistory)
 	mux.HandleFunc("/api/telemetry/crash", opsStore.HandleReportCrash)

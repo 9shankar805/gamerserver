@@ -216,6 +216,12 @@ func (s *WalletStore) GetBalance(playerID string) int {
 	return s.Balances[playerID]
 }
 
+func (s *WalletStore) RLockAndSnapshot(fn func(balances map[string]int, earned map[string]int)) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	fn(s.Balances, s.TotalEarned)
+}
+
 // Credit adds coins to a player's balance and persists it.
 func (s *WalletStore) Credit(playerID string, amount int) int {
 	if playerID == "" || amount <= 0 {

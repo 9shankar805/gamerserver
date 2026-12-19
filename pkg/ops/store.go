@@ -152,10 +152,21 @@ type opsPersistence struct {
 	AnalyticsEvents []AnalyticsEventRecord `json:"analyticsEvents"`
 }
 
+type BroadcastNotifier interface {
+	BroadcastAll(title, body string)
+}
+
 type OpsStore struct {
 	mu       sync.RWMutex
 	filePath string
 	data     opsPersistence
+	notifier BroadcastNotifier
+}
+
+func (s *OpsStore) SetNotifier(n BroadcastNotifier) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notifier = n
 }
 
 func NewOpsStore(dataDir string) *OpsStore {
@@ -698,7 +709,11 @@ func (s *OpsStore) HandleNotifications(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.data.Notifications = append([]NotificationRecord{n}, s.data.Notifications...)
 	s.saveLocked()
+	notifRef := s.notifier
 	s.mu.Unlock()
+	if notifRef != nil {
+		notifRef.BroadcastAll(n.Title, n.Body)
+	}
 	s.AddAuditLog("Admin", n.App, "Sent Push Notification", n.Title, r.RemoteAddr)
 	writeJSON(w, http.StatusOK, n)
 }

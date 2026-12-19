@@ -1,0 +1,25 @@
+{
+  "registrations": null,
+  "tournaments": [
+    {
+      "id": "tour_28e17897",
+      "title": "Nepal Cup S1",
+      "game_id": "game_ff",
+      "mode": "",
+      "region": "",
+      "banner": "",
+      "description": "",
+      "entry_fee": 0,
+      "prize_pool": 50,
+      "prize_split": null,
+      "max_slots": 16,
+      "registered_count": 0,
+      "starts_at": "2026-12-20T14:17:20Z",
+      "registration_closes_at": "2026-12-20T14:17:20Z",
+      "check_in_opens_at": "2026-12-20T14:17:20Z",
+      "room_release_at": "2026-12-20T14:17:20Z",
+      "status": "Upcoming",
+      "rules": null
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "usr_vip_1": {
+    "user_id": "usr_vip_1",
+    "points": 0,
+    "total_points_earned": 15,
+    "vip_tier": "Bronze",
+    "streak_days": 1,
+    "last_checkin_date": "2026-12-19",
+    "last_spin_date": "2026-12-19",
+    "bonus_spins": 1
+  }
+}
