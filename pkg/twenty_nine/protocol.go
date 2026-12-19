@@ -8,6 +8,7 @@ const (
 	TypeJoinQueue          = "join_queue"
 	TypeCreatePrivate      = "create_private"
 	TypeJoinPrivate        = "join_private"
+	TypeFillBots           = "fill_bots"
 	TypePlaceBid           = "place_bid"
 	TypePassBid            = "pass_bid"
 	TypeSelectTrump        = "select_trump"

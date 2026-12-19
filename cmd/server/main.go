@@ -500,6 +500,12 @@ func handleTwentyNineWebSocket(w http.ResponseWriter, r *http.Request, rm *twent
 				}
 			}
 
+		case twenty_nine.TypeFillBots:
+			r := rm.RoomOf(player.ID)
+			if r != nil && !r.Started && r.Seats[0] != nil && r.Seats[0].ID == player.ID {
+				go onTwentyNineRoomReady(r)
+			}
+
 		case twenty_nine.TypePlaceBid:
 			var msg twenty_nine.PlaceBidMsg
 			if err := json.Unmarshal(raw, &msg); err == nil {
