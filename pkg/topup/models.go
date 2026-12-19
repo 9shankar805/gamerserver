@@ -41,9 +41,10 @@ type TopUpOrder struct {
 	GameID         string            `json:"game_id"`
 	PackageID      string            `json:"package_id"`
 	PlayerDetails  map[string]string `json:"player_details"`
-	Amount         float64           `json:"amount"`
-	PaymentMethod  string            `json:"payment_method"`
-	Status         string            `json:"status"`
+	Amount           float64           `json:"amount"`
+	PaymentMethod    string            `json:"payment_method"`
+	PaymentReference string            `json:"payment_reference,omitempty"`
+	Status           string            `json:"status"`
 	Provider       string            `json:"provider,omitempty"`
 	ProviderTxID   string            `json:"provider_tx_id,omitempty"`
 	DeliveryError  string            `json:"delivery_error,omitempty"`
@@ -59,9 +60,11 @@ type CreateOrderRequest struct {
 	PackageIDSnake string            `json:"package_id"`
 	PlayerDetails  map[string]string `json:"playerDetails"`
 	PlayerDetSnake map[string]string `json:"player_details"`
-	PaymentMethod  string            `json:"paymentMethod"`
-	PayMethodSnake string            `json:"payment_method"`
-	IdempotencyKey string            `json:"idempotencyKey"`
+	PaymentMethod    string            `json:"paymentMethod"`
+	PayMethodSnake   string            `json:"payment_method"`
+	PaymentReference string            `json:"paymentReference"`
+	PaymentRefSnake  string            `json:"payment_reference"`
+	IdempotencyKey   string            `json:"idempotencyKey"`
 	IdempKeySnake  string            `json:"idempotency_key"`
 }
 
@@ -77,6 +80,9 @@ func (r *CreateOrderRequest) Normalize() {
 	}
 	if r.PaymentMethod == "" {
 		r.PaymentMethod = r.PayMethodSnake
+	}
+	if r.PaymentReference == "" {
+		r.PaymentReference = r.PaymentRefSnake
 	}
 	if r.IdempotencyKey == "" {
 		r.IdempotencyKey = r.IdempKeySnake

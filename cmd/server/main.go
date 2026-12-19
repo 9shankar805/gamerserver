@@ -151,6 +151,7 @@ func main() {
 	mux.HandleFunc("/api/topups/games", topupStore.HandleGetGames)
 	mux.HandleFunc("/api/topups/games/", topupStore.HandleGetPackages)
 	mux.HandleFunc("/api/topups/providers", topupStore.HandleGetProviders)
+	mux.HandleFunc("/api/topups/verify-player", topupStore.HandleVerifyPlayer)
 	mux.HandleFunc("/api/topups/orders", topupStore.HandleCreateOrder)
 	mux.HandleFunc("/api/topups/orders/", topupStore.HandleGetOrder)
 	mux.HandleFunc("/api/webhooks/topup-provider", topupStore.HandleWebhook)

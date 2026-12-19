@@ -345,17 +345,33 @@ func (s *SmileOneProvider) Fulfill(ctx context.Context, in DispatchInput) Provid
 // Provider Router
 // ---------------------------------------------------------------------------
 
+type ManualProvider struct{}
+
+func (m *ManualProvider) Name() string       { return "manual" }
+func (m *ManualProvider) IsConfigured() bool { return true }
+func (m *ManualProvider) Fulfill(_ context.Context, in DispatchInput) ProviderResult {
+	return ProviderResult{
+		Provider: "manual",
+		Status:   "PROCESSING",
+		Message:  fmt.Sprintf("Payment confirmed! Manual top-up for %s will be delivered within 15 minutes.", in.Game.Name),
+	}
+}
+
 type ProviderRouter struct {
 	adapters map[string]ProviderAdapter
 	sandbox  ProviderAdapter
+	manual   ProviderAdapter
 }
 
 func NewProviderRouter() *ProviderRouter {
 	client := &http.Client{Timeout: 15 * time.Second}
 	sbx := &SandboxProvider{}
+	man := &ManualProvider{}
 	return &ProviderRouter{
 		sandbox: sbx,
+		manual:  man,
 		adapters: map[string]ProviderAdapter{
+			"manual":   man,
 			"sandbox":  sbx,
 			"moogold":  &MooGoldProvider{client: client},
 			"reloadly": &ReloadlyProvider{client: client},
@@ -370,12 +386,12 @@ func (pr *ProviderRouter) Dispatch(ctx context.Context, in DispatchInput) Provid
 		name = strings.ToLower(os.Getenv("DEFAULT_TOPUP_PROVIDER"))
 	}
 	if name == "" {
-		name = "sandbox"
+		name = "manual"
 	}
 
 	adapter, ok := pr.adapters[name]
 	if !ok {
-		adapter = pr.sandbox
+		adapter = pr.manual
 	}
 
 	if !adapter.IsConfigured() {
@@ -386,7 +402,7 @@ func (pr *ProviderRouter) Dispatch(ctx context.Context, in DispatchInput) Provid
 				Message:  fmt.Sprintf("Provider %q is not configured", adapter.Name()),
 			}
 		}
-		return pr.sandbox.Fulfill(ctx, in)
+		return pr.manual.Fulfill(ctx, in)
 	}
 
 	return adapter.Fulfill(ctx, in)
@@ -402,4 +418,227 @@ func (pr *ProviderRouter) Status() map[string]map[string]any {
 		out[k] = entry
 	}
 	return out
+}
+
+type VerifyPlayerResult struct {
+	Verified   bool   `json:"verified"`
+	PlayerName string `json:"playerName,omitempty"`
+	Source     string `json:"source"`
+	Message    string `json:"message"`
+}
+
+func (pr *ProviderRouter) VerifyPlayer(ctx context.Context, game Game, pkg *TopUpPackage, playerDetails map[string]string) VerifyPlayerResult {
+	playerID := strings.TrimSpace(playerDetails["player_id"])
+	serverID := strings.TrimSpace(playerDetails["server_id"])
+	client := &http.Client{Timeout: 8 * time.Second}
+
+	// 1. Roblox: Official free users.roblox.com lookup
+	if game.ID == "game_roblox" || strings.EqualFold(game.Slug, "roblox") {
+		reqBody, _ := json.Marshal(map[string]any{
+			"usernames":          []string{playerID},
+			"excludeBannedUsers": true,
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://users.roblox.com/v1/usernames/users", bytes.NewReader(reqBody))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+			if resp, err := client.Do(req); err == nil {
+				defer resp.Body.Close()
+				var out struct {
+					Data []struct {
+						ID          int64  `json:"id"`
+						Name        string `json:"name"`
+						DisplayName string `json:"displayName"`
+					} `json:"data"`
+				}
+				_ = json.NewDecoder(resp.Body).Decode(&out)
+				if resp.StatusCode == http.StatusOK {
+					if len(out.Data) > 0 {
+						u := out.Data[0]
+						label := u.DisplayName
+						if label == "" || strings.EqualFold(label, u.Name) {
+							label = u.Name
+						} else {
+							label = fmt.Sprintf("%s (@%s)", u.DisplayName, u.Name)
+						}
+						return VerifyPlayerResult{
+							Verified:   true,
+							PlayerName: label,
+							Source:     "roblox_official",
+							Message:    "Roblox account verified",
+						}
+					}
+					return VerifyPlayerResult{
+						Verified: false,
+						Source:   "roblox_official",
+						Message:  "Roblox username not found or banned",
+					}
+				}
+			}
+		}
+	}
+
+	// 2. Clash of Clans: Official Supercell API (when COC_API_TOKEN is set)
+	if (game.ID == "game_coc" || strings.EqualFold(game.Slug, "clash-of-clans")) && os.Getenv("COC_API_TOKEN") != "" {
+		tag := playerID
+		if !strings.HasPrefix(tag, "#") {
+			tag = "#" + tag
+		}
+		endpoint := "https://api.clashofclans.com/v1/players/" + url.PathEscape(tag)
+		if req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil); err == nil {
+			req.Header.Set("Authorization", "Bearer "+os.Getenv("COC_API_TOKEN"))
+			if resp, err := client.Do(req); err == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					var coc struct {
+						Name          string `json:"name"`
+						TownHallLevel int    `json:"townHallLevel"`
+					}
+					_ = json.NewDecoder(resp.Body).Decode(&coc)
+					return VerifyPlayerResult{
+						Verified:   true,
+						PlayerName: fmt.Sprintf("%s (TH%d)", coc.Name, coc.TownHallLevel),
+						Source:     "supercell_official",
+						Message:    "Clash of Clans player verified",
+					}
+				}
+				if resp.StatusCode == http.StatusNotFound {
+					return VerifyPlayerResult{
+						Verified: false,
+						Source:   "supercell_official",
+						Message:  "Clash of Clans Player Tag not found",
+					}
+				}
+			}
+		}
+	}
+
+	// 3. GameIDChecker (RapidAPI) for Free Fire, PUBG, MLBB, CODM when GAME_ID_CHECKER_KEY is set
+	if checkerKey := os.Getenv("GAME_ID_CHECKER_KEY"); checkerKey != "" {
+		host := os.Getenv("GAME_ID_CHECKER_HOST")
+		if host == "" {
+			host = "game-id-checker-api.p.rapidapi.com"
+		}
+		gameMap := map[string]string{
+			"game_ff":   "freefire",
+			"game_pubg": "pubgm",
+			"game_mlbb": "mlbb",
+			"game_cod":  "codm",
+		}
+		if slug, ok := gameMap[game.ID]; ok {
+			payloadMap := map[string]string{
+				"game":      slug,
+				"player_id": playerID,
+			}
+			if serverID != "" {
+				payloadMap["zone_id"] = serverID
+			}
+			raw, _ := json.Marshal(payloadMap)
+			if req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/check", bytes.NewReader(raw)); err == nil {
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("X-RapidAPI-Key", checkerKey)
+				req.Header.Set("X-RapidAPI-Host", host)
+				if resp, err := client.Do(req); err == nil {
+					defer resp.Body.Close()
+					var out struct {
+						Success bool `json:"success"`
+						Data    struct {
+							Valid    bool   `json:"valid"`
+							Nickname string `json:"nickname"`
+						} `json:"data"`
+					}
+					_ = json.NewDecoder(resp.Body).Decode(&out)
+					if resp.StatusCode == http.StatusOK {
+						if out.Success && out.Data.Valid {
+							return VerifyPlayerResult{
+								Verified:   true,
+								PlayerName: out.Data.Nickname,
+								Source:     "game_id_checker",
+								Message:    "Player account verified",
+							}
+						}
+						return VerifyPlayerResult{
+							Verified: false,
+							Source:   "game_id_checker",
+							Message:  "Player ID not found for " + game.Name,
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// 4. MooGold product/validate_product when MooGold keys are configured
+	if partnerID, secretKey := os.Getenv("MOOGOLD_PARTNER_ID"), os.Getenv("MOOGOLD_SECRET_KEY"); partnerID != "" && secretKey != "" {
+		baseURL := os.Getenv("MOOGOLD_BASE_URL")
+		if baseURL == "" {
+			baseURL = "https://moogold.com/wp-json/v1/api"
+		}
+		sku := ""
+		if pkg != nil {
+			sku = pkg.ProviderSKU
+			if sku == "" {
+				sku = pkg.ID
+			}
+		}
+		if sku != "" {
+			path := "product/validate_product"
+			payload := map[string]any{
+				"path": path,
+				"data": map[string]string{
+					"product-id": sku,
+					"User ID":    playerID,
+					"Server ID":  serverID,
+				},
+			}
+			rawBody, _ := json.Marshal(payload)
+			ts := strconv.FormatInt(time.Now().Unix(), 10)
+			mac := hmac.New(sha256.New, []byte(secretKey))
+			mac.Write(rawBody)
+			mac.Write([]byte(ts + path))
+			sig := hex.EncodeToString(mac.Sum(nil))
+			basic := base64.StdEncoding.EncodeToString([]byte(partnerID + ":" + secretKey))
+
+			if req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/"+path, bytes.NewReader(rawBody)); err == nil {
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Basic "+basic)
+				req.Header.Set("timestamp", ts)
+				req.Header.Set("auth", sig)
+				if resp, err := client.Do(req); err == nil {
+					defer resp.Body.Close()
+					var data map[string]any
+					_ = json.NewDecoder(resp.Body).Decode(&data)
+					if resp.StatusCode >= 400 || data["err_code"] != nil {
+						msg, _ := data["err_message"].(string)
+						if msg == "" {
+							msg = "Invalid Player ID / Server ID for " + game.Name
+						}
+						return VerifyPlayerResult{
+							Verified: false,
+							Source:   "moogold",
+							Message:  msg,
+						}
+					}
+					nick := ""
+					for _, k := range []string{"username", "nickname", "ign", "player_name", "name"} {
+						if v, ok := data[k].(string); ok && v != "" {
+							nick = v
+							break
+						}
+					}
+					return VerifyPlayerResult{
+						Verified:   true,
+						PlayerName: nick,
+						Source:     "moogold",
+						Message:    "Verified by MooGold",
+					}
+				}
+			}
+		}
+	}
+
+	return VerifyPlayerResult{
+		Verified: true,
+		Source:   "format_only",
+		Message:  "ID format valid (live nickname lookup activates once MooGold or GameIDChecker keys are set)",
+	}
 }

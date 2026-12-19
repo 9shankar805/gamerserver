@@ -1,0 +1,173 @@
+[
+  {
+    "id": "game_ff",
+    "name": "Free Fire MAX",
+    "slug": "free-fire",
+    "category": "Battle Royale",
+    "icon": "🔥",
+    "banner": "assets/games/freefire.webp",
+    "active": true,
+    "delivery_method": "auto_api",
+    "required_player_fields": [
+      {
+        "key": "player_id",
+        "label": "Player UID",
+        "regex": "^[0-9]{8,12}$",
+        "hint": "8-12 numeric digits"
+      }
+    ],
+    "packages": [
+      {
+        "id": "pkg_ff_100",
+        "game_id": "game_ff",
+        "name": "100+10 Diamonds",
+        "item_quantity": "110 💎",
+        "price": 0.99,
+        "badge": "Popular",
+        "sort_order": 1,
+        "active": true,
+        "provider": "moogold"
+      },
+      {
+        "id": "pkg_ff_310",
+        "game_id": "game_ff",
+        "name": "310+31 Diamonds",
+        "item_quantity": "341 💎",
+        "price": 2.99,
+        "sort_order": 2,
+        "active": true,
+        "provider": "moogold"
+      },
+      {
+        "id": "pkg_ff_520",
+        "game_id": "game_ff",
+        "name": "520+52 Diamonds",
+        "item_quantity": "572 💎",
+        "price": 4.89,
+        "badge": "Best Value",
+        "sort_order": 3,
+        "active": true,
+        "provider": "moogold"
+      }
+    ]
+  },
+  {
+    "id": "game_pubg",
+    "name": "PUBG Mobile",
+    "slug": "pubg-mobile",
+    "category": "Battle Royale",
+    "icon": "🪖",
+    "banner": "assets/games/battleground.webp",
+    "active": true,
+    "delivery_method": "auto_api",
+    "required_player_fields": [
+      {
+        "key": "player_id",
+        "label": "Character ID",
+        "regex": "^[0-9]{7,11}$",
+        "hint": "7-11 digits"
+      }
+    ],
+    "packages": [
+      {
+        "id": "pkg_pubg_60",
+        "game_id": "game_pubg",
+        "name": "60 UC",
+        "item_quantity": "60 🟡",
+        "price": 0.99,
+        "sort_order": 1,
+        "active": true,
+        "provider": "moogold"
+      },
+      {
+        "id": "pkg_pubg_300",
+        "game_id": "game_pubg",
+        "name": "300 + 25 Bonus UC",
+        "item_quantity": "325 🟡",
+        "price": 4.89,
+        "badge": "Popular",
+        "sort_order": 2,
+        "active": true,
+        "provider": "moogold"
+      }
+    ]
+  },
+  {
+    "id": "game_mlbb",
+    "name": "Mobile Legends: Bang Bang",
+    "slug": "mobile-legends",
+    "category": "MOBA",
+    "icon": "⚔️",
+    "banner": "assets/games/mobilelegends.webp",
+    "active": true,
+    "delivery_method": "auto_api",
+    "required_player_fields": [
+      {
+        "key": "player_id",
+        "label": "User ID",
+        "regex": "^[0-9]{6,10}$",
+        "hint": "6-10 digits"
+      },
+      {
+        "key": "server_id",
+        "label": "Zone ID",
+        "regex": "^[0-9]{4,5}$",
+        "hint": "4-5 digits"
+      }
+    ],
+    "packages": [
+      {
+        "id": "pkg_mlbb_86",
+        "game_id": "game_mlbb",
+        "name": "86 Diamonds",
+        "item_quantity": "86 🔷",
+        "price": 1.49,
+        "sort_order": 1,
+        "active": true,
+        "provider": "moogold"
+      },
+      {
+        "id": "pkg_mlbb_172",
+        "game_id": "game_mlbb",
+        "name": "172 Diamonds",
+        "item_quantity": "172 🔷",
+        "price": 2.89,
+        "badge": "Popular",
+        "sort_order": 2,
+        "active": true,
+        "provider": "moogold"
+      }
+    ]
+  },
+  {
+    "id": "game_roblox",
+    "name": "Roblox",
+    "slug": "roblox",
+    "category": "Sandbox",
+    "icon": "🧱",
+    "banner": "assets/games/roblox.webp",
+    "active": true,
+    "delivery_method": "auto_api",
+    "required_player_fields": [
+      {
+        "key": "player_id",
+        "label": "Roblox Username",
+        "regex": "^.{3,20}$",
+        "hint": "Your Roblox handle"
+      }
+    ],
+    "packages": [
+      {
+        "id": "pkg_rbx_400",
+        "game_id": "game_roblox",
+        "name": "400 Robux",
+        "item_quantity": "400 R$",
+        "price": 4.89,
+        "badge": "Popular",
+        "sort_order": 1,
+        "active": true,
+        "provider": "moogold"
+      }
+    ]
+  }
+]

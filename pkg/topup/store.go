@@ -2,6 +2,7 @@ package topup
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -135,7 +136,95 @@ func (s *TopUpStore) HandleGetProviders(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"providers": s.router.Status()})
 }
 
+func (s *TopUpStore) HandleVerifyPlayer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		GameID        string            `json:"gameId"`
+		PackageID     string            `json:"packageId"`
+		PlayerDetails map[string]string `json:"playerDetails"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if req.GameID == "" || len(req.PlayerDetails) == 0 {
+		writeErr(w, http.StatusBadRequest, "gameId and playerDetails are required")
+		return
+	}
+
+	s.mu.RLock()
+	var foundGame *Game
+	var foundPkg *TopUpPackage
+	for i := range s.games {
+		if s.games[i].ID == req.GameID {
+			gCopy := s.games[i]
+			foundGame = &gCopy
+			for j := range s.games[i].Packages {
+				if s.games[i].Packages[j].ID == req.PackageID {
+					pCopy := s.games[i].Packages[j]
+					foundPkg = &pCopy
+					break
+				}
+			}
+			break
+		}
+	}
+	s.mu.RUnlock()
+
+	if foundGame == nil {
+		writeErr(w, http.StatusNotFound, "game not found")
+		return
+	}
+
+	for _, field := range foundGame.RequiredPlayerFields {
+		val := strings.TrimSpace(req.PlayerDetails[field.Key])
+		if val == "" {
+			writeJSON(w, http.StatusOK, VerifyPlayerResult{
+				Verified: false,
+				Source:   "format",
+				Message:  fmt.Sprintf("%s is required", field.Label),
+			})
+			return
+		}
+		if field.Regex != "" {
+			if matched, _ := regexp.MatchString(field.Regex, val); !matched {
+				writeJSON(w, http.StatusOK, VerifyPlayerResult{
+					Verified: false,
+					Source:   "format",
+					Message:  fmt.Sprintf("Invalid %s (%s)", field.Label, field.Hint),
+				})
+				return
+			}
+		}
+	}
+
+	result := s.router.VerifyPlayer(r.Context(), *foundGame, foundPkg, req.PlayerDetails)
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *TopUpStore) HandleCreateOrder(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		userID := strings.TrimSpace(r.URL.Query().Get("userId"))
+		if userID == "" {
+			userID = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		}
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		list := make([]*TopUpOrder, 0)
+		for _, o := range s.orders {
+			if userID == "" || o.UserID == userID {
+				list = append(list, o)
+			}
+		}
+		sort.Slice(list, func(i, j int) bool {
+			return list[i].CreatedAt > list[j].CreatedAt
+		})
+		writeJSON(w, http.StatusOK, list)
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -208,16 +297,36 @@ func (s *TopUpStore) HandleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	if payMethod == "" {
 		payMethod = "card"
 	}
+	payRef := strings.TrimSpace(req.PaymentReference)
+	if payMethod == "esewa" || payMethod == "khalti" || payMethod == "fonepay" || payMethod == "imepay" {
+		if len(payRef) < 4 {
+			s.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "Valid Transaction ID / Reference (min 4 characters) is required for "+payMethod)
+			return
+		}
+		for _, existing := range s.orders {
+			if existing.PaymentMethod == payMethod &&
+				existing.PaymentReference != "" &&
+				strings.EqualFold(existing.PaymentReference, payRef) &&
+				existing.Status != "REJECTED" &&
+				existing.Status != "FAILED" {
+				s.mu.Unlock()
+				writeErr(w, http.StatusConflict, "This Transaction ID / Reference has already been used for another order")
+				return
+			}
+		}
+	}
 
 	order := &TopUpOrder{
-		ID:             orderID,
-		UserID:         userID,
-		GameID:         foundGame.ID,
-		PackageID:      foundPkg.ID,
-		PlayerDetails:  req.PlayerDetails,
-		Amount:         foundPkg.Price,
-		PaymentMethod:  payMethod,
-		Status:         "PENDING_PAYMENT",
+		ID:               orderID,
+		UserID:           userID,
+		GameID:           foundGame.ID,
+		PackageID:        foundPkg.ID,
+		PlayerDetails:    req.PlayerDetails,
+		Amount:           foundPkg.Price,
+		PaymentMethod:    payMethod,
+		PaymentReference: payRef,
+		Status:           "PENDING_PAYMENT",
 		IdempotencyKey: req.IdempotencyKey,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -390,6 +499,24 @@ func (s *TopUpStore) HandleAdminOrderAction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if action == "reject" {
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		reason := strings.TrimSpace(body.Reason)
+		if reason == "" {
+			reason = "Payment verification failed / invalid reference"
+		}
+		order.Status = "REJECTED"
+		order.DeliveryError = reason
+		order.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		s.saveOrdersLocked()
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "order": order})
+		return
+	}
+
 	if action != "retry" {
 		s.mu.Unlock()
 		writeErr(w, http.StatusNotFound, "unknown action")
@@ -510,9 +637,9 @@ func defaultGames() []Game {
 				{Key: "player_id", Label: "Player UID", Regex: `^[0-9]{8,12}$`, Hint: "8-12 numeric digits"},
 			},
 			Packages: []TopUpPackage{
-				{ID: "pkg_ff_100", GameID: "game_ff", Name: "100+10 Diamonds", ItemQuantity: "110 💎", Price: 0.99, Badge: "Popular", SortOrder: 1, Active: true, Provider: "moogold"},
-				{ID: "pkg_ff_310", GameID: "game_ff", Name: "310+31 Diamonds", ItemQuantity: "341 💎", Price: 2.99, SortOrder: 2, Active: true, Provider: "moogold"},
-				{ID: "pkg_ff_520", GameID: "game_ff", Name: "520+52 Diamonds", ItemQuantity: "572 💎", Price: 4.89, Badge: "Best Value", SortOrder: 3, Active: true, Provider: "moogold"},
+				{ID: "pkg_ff_100", GameID: "game_ff", Name: "100+10 Diamonds", ItemQuantity: "110 💎", Price: 0.99, Badge: "Popular", SortOrder: 1, Active: true, Provider: "manual"},
+				{ID: "pkg_ff_310", GameID: "game_ff", Name: "310+31 Diamonds", ItemQuantity: "341 💎", Price: 2.99, SortOrder: 2, Active: true, Provider: "manual"},
+				{ID: "pkg_ff_520", GameID: "game_ff", Name: "520+52 Diamonds", ItemQuantity: "572 💎", Price: 4.89, Badge: "Best Value", SortOrder: 3, Active: true, Provider: "manual"},
 			},
 		},
 		{
@@ -522,8 +649,8 @@ func defaultGames() []Game {
 				{Key: "player_id", Label: "Character ID", Regex: `^[0-9]{7,11}$`, Hint: "7-11 digits"},
 			},
 			Packages: []TopUpPackage{
-				{ID: "pkg_pubg_60", GameID: "game_pubg", Name: "60 UC", ItemQuantity: "60 🟡", Price: 0.99, SortOrder: 1, Active: true, Provider: "moogold"},
-				{ID: "pkg_pubg_300", GameID: "game_pubg", Name: "300 + 25 Bonus UC", ItemQuantity: "325 🟡", Price: 4.89, Badge: "Popular", SortOrder: 2, Active: true, Provider: "moogold"},
+				{ID: "pkg_pubg_60", GameID: "game_pubg", Name: "60 UC", ItemQuantity: "60 🟡", Price: 0.99, SortOrder: 1, Active: true, Provider: "manual"},
+				{ID: "pkg_pubg_300", GameID: "game_pubg", Name: "300 + 25 Bonus UC", ItemQuantity: "325 🟡", Price: 4.89, Badge: "Popular", SortOrder: 2, Active: true, Provider: "manual"},
 			},
 		},
 		{
@@ -534,8 +661,8 @@ func defaultGames() []Game {
 				{Key: "server_id", Label: "Zone ID", Regex: `^[0-9]{4,5}$`, Hint: "4-5 digits"},
 			},
 			Packages: []TopUpPackage{
-				{ID: "pkg_mlbb_86", GameID: "game_mlbb", Name: "86 Diamonds", ItemQuantity: "86 🔷", Price: 1.49, SortOrder: 1, Active: true, Provider: "moogold"},
-				{ID: "pkg_mlbb_172", GameID: "game_mlbb", Name: "172 Diamonds", ItemQuantity: "172 🔷", Price: 2.89, Badge: "Popular", SortOrder: 2, Active: true, Provider: "moogold"},
+				{ID: "pkg_mlbb_86", GameID: "game_mlbb", Name: "86 Diamonds", ItemQuantity: "86 🔷", Price: 1.49, SortOrder: 1, Active: true, Provider: "manual"},
+				{ID: "pkg_mlbb_172", GameID: "game_mlbb", Name: "172 Diamonds", ItemQuantity: "172 🔷", Price: 2.89, Badge: "Popular", SortOrder: 2, Active: true, Provider: "manual"},
 			},
 		},
 		{
@@ -545,7 +672,7 @@ func defaultGames() []Game {
 				{Key: "player_id", Label: "Roblox Username", Regex: `^.{3,20}$`, Hint: "Your Roblox handle"},
 			},
 			Packages: []TopUpPackage{
-				{ID: "pkg_rbx_400", GameID: "game_roblox", Name: "400 Robux", ItemQuantity: "400 R$", Price: 4.89, Badge: "Popular", SortOrder: 1, Active: true, Provider: "moogold"},
+				{ID: "pkg_rbx_400", GameID: "game_roblox", Name: "400 Robux", ItemQuantity: "400 R$", Price: 4.89, Badge: "Popular", SortOrder: 1, Active: true, Provider: "manual"},
 			},
 		},
 	}
