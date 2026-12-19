@@ -168,22 +168,17 @@ func (g *ServerGame29) promptBiddingTurnLocked() {
 		cp := g.Room.Seats[g.BiddingTurn]
 		if cp != nil {
 			sug, _ := EvaluateHandStrength(turnPlayer.Hand)
-			turnMsg, _ := EncodeYourTurnBid(g.HighBid.Amount, minBid, sug)
+			turnMsg, _ := EncodeYourTurnBid(g.HighBid.Amount, minBid, sug, 15)
 			cp.Send(turnMsg)
 		}
-		// 15 seconds human bidding timeout: auto-bid or pass with AI fallback
+		// 15 seconds human bidding timeout: auto-pass
 		g.scheduleAction(15*time.Second, func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			if g.Phase != PhaseBidding29 || g.BiddingTurn != seat || g.disposed {
 				return
 			}
-			botBid, shouldBid := ShouldBotBid(turnPlayer.Hand, seat, g.HighBid, minBid)
-			if shouldBid {
-				g.applyBidLocked(seat, botBid, int(BidNormal))
-			} else {
-				g.applyPassLocked(seat)
-			}
+			g.applyPassLocked(seat)
 		})
 	} else {
 		g.scheduleAction(700*time.Millisecond, func() {
@@ -235,7 +230,7 @@ func (g *ServerGame29) finishBiddingLocked() {
 	if bidder.IsHuman {
 		cp := g.Room.Seats[bidderSeat]
 		if cp != nil {
-			selMsg, _ := EncodeYourTurnTrumpSelect()
+			selMsg, _ := EncodeYourTurnTrumpSelect(15)
 			cp.Send(selMsg)
 		}
 		// 15 seconds human trump selection timeout: auto-pick strongest suit
@@ -311,7 +306,7 @@ func (g *ServerGame29) promptPlayTurnLocked() {
 	if turnPlayer.IsHuman {
 		cp := g.Room.Seats[g.TurnSeat]
 		if cp != nil {
-			turnMsg, _ := EncodeYourTurnPlay(legal, canReveal, canRoyals)
+			turnMsg, _ := EncodeYourTurnPlay(legal, canReveal, canRoyals, 15)
 			cp.Send(turnMsg)
 		}
 		// 15 seconds human card play timeout: auto-play best legal move with AI fallback

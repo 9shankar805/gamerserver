@@ -131,12 +131,13 @@ func EncodeDealFirstHand(hand []Card, dealer int, round int) ([]byte, error) {
 	})
 }
 
-func EncodeYourTurnBid(currentHighBid int, minBid int, suggestedBid int) ([]byte, error) {
+func EncodeYourTurnBid(currentHighBid int, minBid int, suggestedBid int, turnSeconds int) ([]byte, error) {
 	return json.Marshal(map[string]interface{}{
 		"type":           TypeYourTurnBid,
 		"currentHighBid": currentHighBid,
 		"minBid":         minBid,
 		"suggestedBid":   suggestedBid,
+		"turnSeconds":    turnSeconds,
 	})
 }
 
@@ -165,9 +166,10 @@ func EncodeBiddingComplete(winningBidder int, bid int, bidType int) ([]byte, err
 	})
 }
 
-func EncodeYourTurnTrumpSelect() ([]byte, error) {
+func EncodeYourTurnTrumpSelect(turnSeconds int) ([]byte, error) {
 	return json.Marshal(map[string]interface{}{
-		"type": TypeYourTurnTrumpSelect,
+		"type":        TypeYourTurnTrumpSelect,
+		"turnSeconds": turnSeconds,
 	})
 }
 
@@ -190,12 +192,13 @@ func EncodeDealSecondHand(fullHand []Card) ([]byte, error) {
 	})
 }
 
-func EncodeYourTurnPlay(legalMoves []Card, canRevealTrump bool, canDeclareRoyals bool) ([]byte, error) {
+func EncodeYourTurnPlay(legalMoves []Card, canRevealTrump bool, canDeclareRoyals bool, turnSeconds int) ([]byte, error) {
 	return json.Marshal(map[string]interface{}{
 		"type":             TypeYourTurnPlay,
 		"legalMoves":       legalMoves,
 		"canRevealTrump":   canRevealTrump,
 		"canDeclareRoyals": canDeclareRoyals,
+		"turnSeconds":      turnSeconds,
 	})
 }
 
